@@ -62,6 +62,8 @@ class TransactionHistoryScreenTest {
                     onTypeChange = {},
                     onResetFilters = {},
                     onRetry = {},
+                    onResolveReview = { _, _, _ -> },
+                    onClearReviewError = {},
                     onTransactionClick = { clickedId = it },
                 )
             }
@@ -94,6 +96,8 @@ class TransactionHistoryScreenTest {
                     onTypeChange = {},
                     onResetFilters = {},
                     onRetry = {},
+                    onResolveReview = { _, _, _ -> },
+                    onClearReviewError = {},
                     onTransactionClick = {},
                 )
             }
@@ -122,6 +126,8 @@ class TransactionHistoryScreenTest {
                     onTypeChange = {},
                     onResetFilters = {},
                     onRetry = {},
+                    onResolveReview = { _, _, _ -> },
+                    onClearReviewError = {},
                     onTransactionClick = {},
                 )
             }

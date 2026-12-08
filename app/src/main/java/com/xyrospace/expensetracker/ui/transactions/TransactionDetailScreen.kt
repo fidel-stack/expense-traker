@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -46,6 +47,7 @@ import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.model.TransactionType
 import com.xyrospace.expensetracker.ui.components.CategoryAvatar
 import com.xyrospace.expensetracker.ui.components.incomeAmountColor
+import com.xyrospace.expensetracker.ui.home.formatKes
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -72,6 +74,7 @@ fun TransactionDetailScreen(
         onBack = onNavigateBack,
         onEdit = onEdit,
         onDelete = viewModel::delete,
+        onMarkAsIncome = viewModel::markAsIncome,
         modifier = modifier,
     )
 }
@@ -82,6 +85,7 @@ fun TransactionDetailContent(
     onBack: () -> Unit,
     onEdit: (Long) -> Unit,
     onDelete: () -> Unit,
+    onMarkAsIncome: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -157,6 +161,58 @@ fun TransactionDetailContent(
                             }
                             HorizontalDivider(Modifier.padding(vertical = 10.dp))
                             DetailRow("Source") { Text(transactionSourceLabel(transaction.source)) }
+                            HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                            DetailRow("Fee") {
+                                Column {
+                                    Text(
+                                        text = if (transaction.feeAmountCents > 0L) {
+                                            formatKes(transaction.feeAmountCents)
+                                        } else {
+                                            "No fee"
+                                        },
+                                        modifier = Modifier.testTag("detail_fee"),
+                                    )
+                                    if (transaction.hasAmbiguousReversalFee) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = "M-Pesa did not say whether this fee was " +
+                                                "refunded, so it is left out of your totals " +
+                                                "until you confirm it.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.tertiary,
+                                            modifier = Modifier.testTag("detail_fee_unconfirmed"),
+                                        )
+                                    }
+                                }
+                            }
+                            HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                            DetailRow("Status") {
+                                Column {
+                                    Text(
+                                        text = transactionStatusLabel(transaction.status),
+                                        fontWeight = if (transaction.isReversed) {
+                                            FontWeight.SemiBold
+                                        } else {
+                                            FontWeight.Normal
+                                        },
+                                        color = if (transaction.isReversed) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        modifier = Modifier.testTag("detail_status"),
+                                    )
+                                    transaction.reversedAt?.let { reversedAt ->
+                                        Text(
+                                            text = "Reversed on " + detailDateFormatter
+                                                .withZone(ZoneId.systemDefault())
+                                                .format(Instant.ofEpochMilli(reversedAt)),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
                             transaction.transactionCode?.let { code ->
                                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
                                 DetailRow("Reference") { Text(code) }
@@ -170,6 +226,45 @@ fun TransactionDetailContent(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error,
                         )
+                    }
+
+                    if (state.canMarkAsIncome) {
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ),
+                            modifier = Modifier.testTag("detail_income_card"),
+                        ) {
+                            Column(Modifier.padding(16.dp)) {
+                                Text(
+                                    text = "Mark as Income",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "This M-Pesa message came from a bank, so it was " +
+                                        "imported as a transfer between your accounts. If it was " +
+                                        "actually money you received, mark it as income.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Button(
+                                    onClick = onMarkAsIncome,
+                                    enabled = !state.isMarkingAsIncome,
+                                    modifier = Modifier.fillMaxWidth().testTag("detail_mark_income"),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.TrendingUp,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(if (state.isMarkingAsIncome) "Updating…" else "Mark as Income")
+                                }
+                            }
+                        }
                     }
 
                     Button(

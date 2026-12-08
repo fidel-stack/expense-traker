@@ -42,6 +42,10 @@ object DefaultCategories {
         CategoryEntity(name = "Family and people", icon = "groups", color = "#7B1FA2"),
         CategoryEntity(name = "Other", icon = "more_horiz", color = "#546E7A"),
         CategoryEntity(name = "Uncategorized", icon = "help_outline", color = "#616161"),
+        // Stage 6: appended so existing rows keep their original ids. Seeded with INSERT OR
+        // IGNORE, so upgrades never duplicate categories or overwrite user customisation.
+        CategoryEntity(name = "Fees and charges", icon = "percent", color = "#D84315"),
+        CategoryEntity(name = "Fuliza repayment", icon = "account_balance", color = "#00695C"),
     )
 
     fun seed(database: SupportSQLiteDatabase) {

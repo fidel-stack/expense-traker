@@ -83,14 +83,14 @@ class Stage2DatabaseTest {
     @Test
     fun categoriesSeedExactlyOnceAndDoNotOverwriteExistingValues() = runBlocking {
         val first = categoryDao.getAll()
-        assertEquals(13, first.size)
+        assertEquals(DefaultCategories.all.size, first.size)
         assertEquals(DefaultCategories.all.map { it.name }.toSet(), first.map { it.name }.toSet())
 
         val food = categoryDao.getByName("food")!!
         categoryDao.update(food.copy(icon = "custom_food", color = "#123456"))
         ExpenseTrackerDatabase.seedDefaultCategories(database.openHelper.writableDatabase)
 
-        assertEquals(13, categoryDao.getAll().size)
+        assertEquals(DefaultCategories.all.size, categoryDao.getAll().size)
         assertEquals("custom_food", categoryDao.getByName("Food")!!.icon)
         assertEquals("#123456", categoryDao.getByName("Food")!!.color)
     }
