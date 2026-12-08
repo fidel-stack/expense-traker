@@ -16,16 +16,41 @@ class SmsMonitoringCoordinator @Inject constructor(
     private val permissionChecker: SmsPermissionChecker,
     private val messageHandler: SmsMessageHandler,
 ) {
-    suspend fun process(broadcast: IncomingSmsBroadcast) {
+    /**
+     * Runs the ingestion gates and, when the message is eligible, dispatches it to the handler.
+     *
+     * @param onIgnored called with a static, non-sensitive reason for every gate that rejected the
+     *   message. It never receives content, sender data or the parsed message.
+     * @return true only when the message was eligible and dispatched to [messageHandler].
+     */
+    suspend fun process(
+        broadcast: IncomingSmsBroadcast,
+        onIgnored: (SmsIngestIgnoreReason) -> Unit = {},
+    ): Boolean {
         val preferences = preferencesRepository.state.first()
+
+        if (!preferences.monitoringEnabled) {
+            onIgnored(SmsIngestIgnoreReason.MONITORING_DISABLED)
+            return false
+        }
+        if (!permissionChecker.isGranted()) {
+            onIgnored(SmsIngestIgnoreReason.PERMISSION_NOT_GRANTED)
+            return false
+        }
+
         val decision = SmsIngestPolicy.evaluate(
             monitoringEnabled = preferences.monitoringEnabled,
             permissionGranted = permissionChecker.isGranted(),
             allowedSenders = preferences.allowedSenders,
             segments = broadcast.identities,
         )
-        if (decision !is SmsIngestDecision.Eligible) return
+        if (decision !is SmsIngestDecision.Eligible) {
+            val ignored = decision as SmsIngestDecision.Ignored
+            onIgnored(ignored.reason)
+            return false
+        }
 
+        // Eligible: the caller observes this through the returned value (processing started).
         messageHandler.onEligibleMessage(
             EligibleSmsMessage(
                 sender = decision.sender,
@@ -33,5 +58,6 @@ class SmsMonitoringCoordinator @Inject constructor(
                 bodyReader = broadcast::readJoinedBody,
             ),
         )
+        return true
     }
 }

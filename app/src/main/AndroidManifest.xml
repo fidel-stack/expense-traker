@@ -19,16 +19,25 @@
         </activity>
 
         <!--
-            SMS_RECEIVED is a protected system broadcast; the BROADCAST_SMS permission is the
-            sender-side permission held by the telephony stack, so no ordinary app can invoke
-            this receiver.
+            SMS_RECEIVED is delivered to every registered receiver holding RECEIVE_SMS. It is a
+            protected broadcast, so only the system can send it and no android:permission guard
+            is needed to keep third-party apps out.
+
+            Do NOT add android:permission="android.permission.BROADCAST_SMS" here. That attribute
+            describes the permission the *sender* must hold. BROADCAST_SMS is required by the
+            default SMS app's SMS_DELIVER receiver; the telephony sender of SMS_RECEIVED does not
+            have to hold it (and on some Android 14 / ColorOS builds it does not), in which case
+            the system silently drops the broadcast and onReceive() never runs.
         -->
         <receiver
             android:name=".sms.SmsReceiver"
-            android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
+            android:exported="true">
             <intent-filter>
-                <action android:name="android.intent.action.SMS_RECEIVED" />
+                <!--
+                    Must be the exact constant Telephony.Sms.Intents.SMS_RECEIVED_ACTION.
+                    "android.intent.action.SMS_RECEIVED" is a different string and matches nothing.
+                -->
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>
     </application>

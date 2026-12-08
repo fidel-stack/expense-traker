@@ -54,16 +54,83 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE transaction_code = :code LIMIT 1")
     suspend fun getByCode(code: String): TransactionEntity?
 
+    /**
+     * The composite external identity. One M-Pesa code can legitimately carry several events
+     * (`person_send`, `fuliza_fee`, `fuliza_repayment`), so code alone is no longer unique.
+     */
+    @Query(
+        """SELECT * FROM transactions
+           WHERE transaction_code = :code AND message_type = :messageType
+           LIMIT 1""",
+    )
+    suspend fun findByExternalIdentity(code: String, messageType: String): TransactionEntity?
+
+    /**
+     * A record that predates message types, migrated from schema v1/v2 and backfilled with an
+     * empty `message_type`. Such a row owns its code outright, so an imported notice carrying the
+     * same code but a specific message type must be treated as the same transaction.
+     */
+    @Query(
+        """SELECT * FROM transactions
+           WHERE transaction_code = :code AND message_type = ''
+           LIMIT 1""",
+    )
+    suspend fun findLegacyByCode(code: String): TransactionEntity?
+
+    /** Every record sharing a code, newest first. Used to resolve a reversal to its original. */
+    @Query(
+        """SELECT * FROM transactions
+           WHERE transaction_code = :code
+           ORDER BY date ASC, id ASC""",
+    )
+    suspend fun findAllByCode(code: String): List<TransactionEntity>
+
+    /**
+     * Reverses a record only while it is still active, so a repeated reversal notice cannot
+     * overwrite the first one or change an already-reversed record.
+     */
+    @Query(
+        """UPDATE transactions
+           SET status = 'reversed', reversed_at = :reversedAt, reversal_reference = :reversalReference
+           WHERE id = :id AND status = 'active'""",
+    )
+    suspend fun markReversed(id: Long, reversedAt: Long, reversalReference: String?): Int
+
     @Query("SELECT * FROM transactions ORDER BY date DESC, id DESC")
     fun observeAll(): Flow<List<TransactionEntity>>
 
     @Query("SELECT * FROM transactions ORDER BY date DESC, id DESC")
     suspend fun getAll(): List<TransactionEntity>
 
+    /**
+     * Monthly dashboard aggregation.
+     *
+     * Expense principal is reported against its own category while every separately charged fee
+     * is reported against `Fees and charges`, so the category breakdown reconciles exactly with
+     * the expense total without counting a fee twice. Transfers contribute no principal at all,
+     * and reversed records contribute no principal. Income keeps its own principal.
+     *
+     * Fees are summed for active records only. A reversal notice never states whether the fee was
+     * refunded, so a reversed record's fee is treated as unconfirmed: it stays stored on its row
+     * and is surfaced for review, but it is counted as neither a charge nor a refund here.
+     */
     @Query(
-        """SELECT type, category, SUM(amount) AS amount FROM transactions
-           WHERE type IN ('income', 'expense') AND date >= :startInclusive AND date < :endExclusive
-           GROUP BY type, category""",
+        """SELECT 'expense' AS type, category, SUM(amount) AS amount
+           FROM transactions
+           WHERE type = 'expense' AND status = 'active'
+             AND date >= :startInclusive AND date < :endExclusive
+           GROUP BY category
+           UNION ALL
+           SELECT 'expense' AS type, 'Fees and charges' AS category, SUM(fee_amount_cents) AS amount
+           FROM transactions
+           WHERE status = 'active' AND fee_amount_cents > 0
+             AND date >= :startInclusive AND date < :endExclusive
+           UNION ALL
+           SELECT 'income' AS type, category, SUM(amount) AS amount
+           FROM transactions
+           WHERE type = 'income' AND status = 'active'
+             AND date >= :startInclusive AND date < :endExclusive
+           GROUP BY category""",
     )
     fun observeMonthlyAmountsByTypeAndCategory(
         startInclusive: Long,
@@ -78,7 +145,8 @@ interface TransactionDao {
 
     @Query(
         """SELECT COUNT(*) FROM transactions
-           WHERE type = 'expense' AND (needs_review = 1 OR category = 'Uncategorized')
+           WHERE type = 'expense' AND status = 'active'
+             AND (needs_review = 1 OR category = 'Uncategorized')
              AND date >= :startInclusive AND date < :endExclusive""",
     )
     fun observeMonthlyUncategorizedReviewCount(startInclusive: Long, endExclusive: Long): Flow<Int>

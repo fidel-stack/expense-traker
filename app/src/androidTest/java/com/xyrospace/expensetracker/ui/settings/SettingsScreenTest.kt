@@ -17,6 +17,7 @@ import com.xyrospace.expensetracker.sms.SmsPermissionStatus
 import com.xyrospace.expensetracker.ui.theme.ExpenseTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -136,12 +137,41 @@ class SettingsScreenTest {
     @Test
     fun removeSenderRequiresConfirmationAndExplainsTheEffect() {
         var pendingRemoval by mutableStateOf<AllowedSender?>(null)
+        var senders by mutableStateOf(listOf(mpesa))
         var confirmed = false
-        show(
-            state = state(pendingRemoval = pendingRemoval),
-            onRemoveSenderClick = { pendingRemoval = it },
-            onRemoveSenderConfirm = { confirmed = true },
-        )
+        var dismissed = false
+
+        composeRule.setContent {
+            ExpenseTrackerTheme {
+                // The removal state is read inside composition. Passing a pre-built SettingsUiState
+                // snapshot here would never recompose when the click changes pendingRemoval, so the
+                // dialog could not appear.
+                SettingsContent(
+                    state = state(senders = senders, pendingRemoval = pendingRemoval),
+                    onMonitoringToggled = {},
+                    onPrivacyDisclosureAccepted = {},
+                    onPrivacyDisclosureDismissed = {},
+                    onOpenAppSettings = {},
+                    onPermissionBlockedDismissed = {},
+                    onAddSenderClick = {},
+                    onAddSenderInputChange = {},
+                    onAddSenderConfirm = {},
+                    onAddSenderDismiss = {},
+                    onRemoveSenderClick = { pendingRemoval = it },
+                    onRemoveSenderConfirm = {
+                        // Mirrors SettingsViewModel.confirmRemoveSender: the pending sender is the
+                        // one removed, and the dialog closes once the preference is written.
+                        pendingRemoval?.let { target -> senders = senders - target }
+                        confirmed = true
+                        pendingRemoval = null
+                    },
+                    onRemoveSenderDismiss = {
+                        dismissed = true
+                        pendingRemoval = null
+                    },
+                )
+            }
+        }
 
         composeRule.onNodeWithTag("settings_list").performScrollToNode(hasText("MPESA"))
         composeRule.onNodeWithTag("remove_sender_MPESA").performClick()
@@ -149,8 +179,26 @@ class SettingsScreenTest {
         assertFalse(confirmed)
 
         composeRule.onNodeWithText("Remove MPESA?").assertExists()
+        composeRule.onNodeWithText(
+            "Future messages from MPESA will be ignored. Transactions you have already saved " +
+                "are not affected.",
+        ).assertExists()
+
+        // Cancelling closes the dialog without removing the sender.
+        composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.onNodeWithTag("remove_sender_dialog").assertDoesNotExist()
+        assertTrue(dismissed)
+        assertFalse(confirmed)
+        composeRule.onNodeWithTag("remove_sender_MPESA").assertExists()
+
+        // Confirming removes exactly the sender that was asked about and closes the dialog.
+        composeRule.onNodeWithTag("remove_sender_MPESA").performClick()
         composeRule.onNodeWithTag("remove_sender_confirm").performClick()
+        composeRule.waitForIdle()
         assertTrue(confirmed)
+        assertNull(pendingRemoval)
+        composeRule.onNodeWithTag("remove_sender_dialog").assertDoesNotExist()
+        composeRule.onNodeWithTag("remove_sender_MPESA").assertDoesNotExist()
     }
 
     @Test

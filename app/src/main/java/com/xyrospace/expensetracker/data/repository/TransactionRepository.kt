@@ -36,9 +36,18 @@ class TransactionRepository @Inject constructor(
 
     suspend fun getByCode(code: String): TransactionEntity? = transactionDao.getByCode(code)
 
+    suspend fun findByExternalIdentity(code: String, messageType: String): TransactionEntity? =
+        transactionDao.findByExternalIdentity(code, messageType)
+
+    suspend fun findAllByCode(code: String): List<TransactionEntity> = transactionDao.findAllByCode(code)
+
     suspend fun insert(transaction: TransactionEntity): Long = transactionDao.insert(transaction)
 
     suspend fun update(transaction: TransactionEntity): Int = transactionDao.update(transaction)
+
+    /** Returns 1 only when the record was still active, which makes repeated reversals idempotent. */
+    suspend fun markReversed(id: Long, reversedAt: Long, reversalReference: String?): Int =
+        transactionDao.markReversed(id, reversedAt, reversalReference)
 
     suspend fun delete(id: Long): Int = transactionDao.deleteById(id)
 

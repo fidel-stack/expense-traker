@@ -32,15 +32,20 @@ class Stage2ModelTest {
     }
 
     @Test
-    fun defaultCategoriesContainExactlyTheRequestedThirteenWithValidMetadata() {
-        assertEquals(13, DefaultCategories.all.size)
+    fun defaultCategoriesContainTheStageTwoSetPlusStageSixAdditionsWithValidMetadata() {
+        // Stage 6 appends its two categories so existing rows keep their original ids.
+        assertEquals(15, DefaultCategories.all.size)
         assertEquals(
             setOf(
                 "Food", "Transport", "Shopping", "Bills and utilities", "Airtime and data",
                 "Health", "Entertainment", "Education", "Rent", "Cash", "Family and people",
-                "Other", "Uncategorized",
+                "Other", "Uncategorized", "Fees and charges", "Fuliza repayment",
             ),
             DefaultCategories.all.map { it.name }.toSet(),
+        )
+        assertEquals(
+            listOf("Fees and charges", "Fuliza repayment"),
+            DefaultCategories.all.takeLast(2).map { it.name },
         )
         assertTrue(DefaultCategories.all.all { it.icon.isNotBlank() && Regex("^#[0-9A-Fa-f]{6}$").matches(it.color) })
     }

@@ -2,7 +2,7 @@ package com.xyrospace.expensetracker.ui.home
 
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -16,15 +16,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import com.xyrospace.expensetracker.HiltTestActivity
 import com.xyrospace.expensetracker.ui.navigation.ExpenseTrackerApp
 import com.xyrospace.expensetracker.ui.theme.ExpenseTrackerTheme
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
 import java.time.YearMonth
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
+@HiltAndroidTest
 class HomeDashboardTest {
-    @get:Rule
-    val composeRule = createComposeRule()
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    // ExpenseTrackerApp() resolves hiltViewModel(), so the host activity needs a Hilt component.
+    @get:Rule(order = 1)
+    val composeRule = createAndroidComposeRule<HiltTestActivity>()
+
+    @Before
+    fun inject() {
+        hiltRule.inject()
+    }
 
     @Test
     fun monthSelectorChangesSelectionAndDisablesNextAtCurrentMonth() {
