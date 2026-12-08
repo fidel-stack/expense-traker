@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xyrospace.expensetracker.data.local.CategoryEntity
 import com.xyrospace.expensetracker.data.model.TransactionEntity
+import com.xyrospace.expensetracker.data.model.TransactionType
 import com.xyrospace.expensetracker.data.repository.CategoryRepository
 import com.xyrospace.expensetracker.data.repository.TransactionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -26,8 +27,13 @@ data class TransactionDetailUiState(
     val isLoading: Boolean = true,
     val isDeleting: Boolean = false,
     val deleted: Boolean = false,
+    val isMarkingAsIncome: Boolean = false,
     val errorMessage: String? = null,
-)
+) {
+    /** Bank-originated M-Pesa transfers can be reclassified as real income in one tap. */
+    val canMarkAsIncome: Boolean
+        get() = transaction?.let(::isMarkAsIncomeEligible) == true
+}
 
 @HiltViewModel
 class TransactionDetailViewModel @Inject constructor(
@@ -49,6 +55,7 @@ class TransactionDetailViewModel @Inject constructor(
     private data class ActionState(
         val isDeleting: Boolean = false,
         val deleted: Boolean = false,
+        val isMarkingAsIncome: Boolean = false,
         val errorMessage: String? = null,
     )
 
@@ -77,6 +84,7 @@ class TransactionDetailViewModel @Inject constructor(
             isLoading = recordState.isLoading,
             isDeleting = actionState.isDeleting,
             deleted = actionState.deleted,
+            isMarkingAsIncome = actionState.isMarkingAsIncome,
             errorMessage = actionState.errorMessage ?: recordState.errorMessage,
         )
     }.stateIn(
@@ -109,5 +117,32 @@ class TransactionDetailViewModel @Inject constructor(
 
     fun clearError() {
         actions.update { it.copy(errorMessage = null) }
+    }
+
+    /**
+     * Reclassifies a bank-originated M-Pesa transfer as income. The same row is updated, so the
+     * external identity, amount, fee, source and timestamp are untouched and no second record is
+     * created — which also means a later duplicate import cannot undo the correction.
+     */
+    fun markAsIncome() {
+        val current = uiState.value
+        val transaction = current.transaction ?: return
+        if (!isMarkAsIncomeEligible(transaction) || current.isMarkingAsIncome) return
+        actions.update { it.copy(isMarkingAsIncome = true, errorMessage = null) }
+        viewModelScope.launch {
+            try {
+                transactionRepository.update(transaction.copy(type = TransactionType.INCOME))
+                actions.update { it.copy(isMarkingAsIncome = false) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                actions.update {
+                    it.copy(
+                        isMarkingAsIncome = false,
+                        errorMessage = error.message ?: "Couldn't update this transaction. Please try again.",
+                    )
+                }
+            }
+        }
     }
 }

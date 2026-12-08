@@ -16,11 +16,20 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Hilt test application so @HiltAndroidTest tests get a real dependency graph.
+        testInstrumentationRunner = "com.xyrospace.expensetracker.HiltTestRunner"
     }
 
     buildFeatures {
         compose = true
+        // Generates BuildConfig so DEBUG-only diagnostics can be compiled out in release builds.
+        buildConfig = true
+    }
+
+
+    sourceSets {
+        // Room's MigrationTestHelper reads exported schemas from the instrumentation assets.
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
     }
 
     compileOptions {
@@ -65,6 +74,8 @@ dependencies {
 
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.1")
+    androidTestImplementation("com.google.dagger:hilt-android-testing:2.52")
+    kspAndroidTest("com.google.dagger:hilt-compiler:2.52")
     androidTestImplementation("androidx.room:room-testing:2.6.1")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")

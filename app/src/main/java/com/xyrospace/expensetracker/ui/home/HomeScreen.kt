@@ -76,13 +76,16 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsState()
-    HomeDashboardContent(
-        state = state,
-        onPreviousMonth = viewModel::selectPreviousMonth,
-        onNextMonth = viewModel::selectNextMonth,
-        onViewAll = onViewAll,
-        modifier = modifier,
-    )
+    // Route-level tag, matching screen_history / screen_add / screen_reports / screen_settings.
+    Box(modifier = modifier.fillMaxSize().testTag("screen_home")) {
+        HomeDashboardContent(
+            state = state,
+            onPreviousMonth = viewModel::selectPreviousMonth,
+            onNextMonth = viewModel::selectNextMonth,
+            onViewAll = onViewAll,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
 }
 
 @Composable
@@ -134,7 +137,9 @@ fun HomeDashboardContent(
         }
         if (state.categorySpending.isNotEmpty()) {
             item { SectionTitle("By category") }
-            items(state.categorySpending, key = { it.category.id }) { spending ->
+            // Keys are namespaced: a category id and a transaction id can both be 1, and raw
+            // ids in one LazyColumn would collide at runtime.
+            items(state.categorySpending, key = { "category-${it.category.id}" }) { spending ->
                 CategorySpendingRow(spending)
             }
         }
@@ -158,7 +163,7 @@ fun HomeDashboardContent(
                 )
             }
         } else {
-            items(state.recentTransactions, key = { it.id }) { transaction ->
+            items(state.recentTransactions, key = { "transaction-${it.id}" }) { transaction ->
                 RecentTransactionRow(transaction, state.categories)
             }
         }

@@ -5,6 +5,8 @@ import androidx.room.Room
 import com.xyrospace.expensetracker.data.local.CategoryDao
 import com.xyrospace.expensetracker.data.local.CategorySeedCallback
 import com.xyrospace.expensetracker.data.local.ExpenseTrackerDatabase
+import com.xyrospace.expensetracker.data.local.MpesaReviewRecordDao
+import com.xyrospace.expensetracker.data.local.PendingReversalDao
 import com.xyrospace.expensetracker.data.local.RecipientRuleDao
 import com.xyrospace.expensetracker.data.local.TransactionDao
 import dagger.Module
@@ -25,19 +27,28 @@ object DatabaseModule {
             ExpenseTrackerDatabase::class.java,
             "expense-tracker.db",
         )
-            .addMigrations(ExpenseTrackerDatabase.MIGRATION_1_2)
+            .addMigrations(
+                ExpenseTrackerDatabase.MIGRATION_1_2,
+                ExpenseTrackerDatabase.MIGRATION_2_3,
+            )
             .addCallback(CategorySeedCallback())
             .build()
 
     @Provides
-    fun provideTransactionDao(database: ExpenseTrackerDatabase): TransactionDao =
-        database.transactionDao()
+    fun provideTransactionDao(database: ExpenseTrackerDatabase): TransactionDao = database.transactionDao()
 
     @Provides
-    fun provideCategoryDao(database: ExpenseTrackerDatabase): CategoryDao =
-        database.categoryDao()
+    fun provideCategoryDao(database: ExpenseTrackerDatabase): CategoryDao = database.categoryDao()
 
     @Provides
     fun provideRecipientRuleDao(database: ExpenseTrackerDatabase): RecipientRuleDao =
         database.recipientRuleDao()
+
+    @Provides
+    fun providePendingReversalDao(database: ExpenseTrackerDatabase): PendingReversalDao =
+        database.pendingReversalDao()
+
+    @Provides
+    fun provideMpesaReviewRecordDao(database: ExpenseTrackerDatabase): MpesaReviewRecordDao =
+        database.mpesaReviewRecordDao()
 }
