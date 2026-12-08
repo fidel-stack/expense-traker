@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+        Debug-only host activity for Compose instrumentation tests that need Hilt view models.
+        ActivityScenario can only launch activities declared in the target app's manifest, so it
+        lives in the debug variant and never reaches a release build.
+    -->
+    <application>
+        <activity
+            android:name=".HiltTestActivity"
+            android:exported="false" />
+    </application>
+</manifest>

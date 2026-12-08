@@ -27,7 +27,10 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -56,10 +59,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.xyrospace.expensetracker.data.local.CategoryEntity
+import com.xyrospace.expensetracker.data.local.MpesaReviewRecordEntity
 import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.model.TransactionType
 import com.xyrospace.expensetracker.ui.components.CategoryAvatar
 import com.xyrospace.expensetracker.ui.components.incomeAmountColor
+import com.xyrospace.expensetracker.ui.home.formatKes
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -81,6 +86,8 @@ fun TransactionHistoryScreen(
         onTypeChange = viewModel::setType,
         onResetFilters = viewModel::resetFilters,
         onRetry = viewModel::retry,
+        onResolveReview = viewModel::resolveReviewRecord,
+        onClearReviewError = viewModel::clearReviewError,
         onTransactionClick = onTransactionClick,
         modifier = modifier,
     )
@@ -97,6 +104,8 @@ fun TransactionHistoryContent(
     onTypeChange: (TransactionType?) -> Unit,
     onResetFilters: () -> Unit,
     onRetry: () -> Unit,
+    onResolveReview: (MpesaReviewRecordEntity, TransactionType, Long) -> Unit,
+    onClearReviewError: () -> Unit,
     onTransactionClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -169,7 +178,7 @@ fun TransactionHistoryContent(
                     onAction = onRetry,
                 )
             }
-            state.isEmpty -> {
+            state.isEmpty && !state.hasReviewItems -> {
                 MessageState(
                     title = if (state.hasActiveCriteria) "No matching transactions" else "No transactions yet",
                     body = if (state.hasActiveCriteria) {
@@ -186,31 +195,42 @@ fun TransactionHistoryContent(
                 )
             }
             else -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().testTag("history_list"),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
-                ) {
-                    state.groups.forEach { group ->
-                        item(key = "date-${group.date}") {
-                            Text(
-                                text = group.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                            )
-                        }
-                        items(group.transactions, key = { "transaction-${it.id}" }) { transaction ->
-                            TransactionRow(
-                                transaction = transaction,
-                                category = state.categories.firstOrNull {
-                                    it.name.equals(transaction.category, ignoreCase = true)
-                                },
-                                onClick = { onTransactionClick(transaction.id) },
-                            )
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (state.hasReviewItems) {
+                        ReviewSection(
+                            state = state,
+                            onResolve = onResolveReview,
+                            onClearError = onClearReviewError,
+                        )
+                    }
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("history_list"),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
+                    ) {
+                        state.groups.forEach { group ->
+                            item(key = "date-${group.date}") {
+                                Text(
+                                    text = group.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                )
+                            }
+                            items(group.transactions, key = { "transaction-${it.id}" }) { transaction ->
+                                TransactionRow(
+                                    transaction = transaction,
+                                    category = state.categories.firstOrNull {
+                                        it.name.equals(transaction.category, ignoreCase = true)
+                                    },
+                                    onClick = { onTransactionClick(transaction.id) },
+                                )
+                            }
                         }
                     }
                 }
@@ -438,21 +458,45 @@ private fun TransactionRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (transaction.needsReview) {
+                if (transaction.isReversed) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Reversed",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("transaction_reversed_${transaction.id}"),
+                    )
+                }
+                if (transaction.needsReview || transaction.hasAmbiguousReversalFee) {
                     Spacer(Modifier.width(4.dp))
                     Icon(
                         Icons.Filled.WarningAmber,
-                        contentDescription = "Needs review",
+                        contentDescription = if (transaction.hasAmbiguousReversalFee) {
+                            "Fee needs review"
+                        } else {
+                            "Needs review"
+                        },
                         tint = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.size(14.dp),
                     )
                 }
             }
+            val feeText = feeCaption(transaction)
+            if (feeText != null) {
+                Text(
+                    text = feeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("transaction_fee_${transaction.id}"),
+                )
+            }
         }
         Spacer(Modifier.width(8.dp))
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = formatHistoryAmount(transaction.type, transaction.amount),
+                text = formatHistoryAmount(transaction.type, displayedPrincipalCents(transaction)),
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = amountColor,
@@ -465,6 +509,190 @@ private fun TransactionRow(
             )
         }
     }
+}
+
+/**
+ * Notices that could not be classified, plus reversals whose original transaction has not been
+ * imported yet. Both are deliberately outside every financial total until they are resolved.
+ */
+@Composable
+private fun ReviewSection(
+    state: HistoryUiState,
+    onResolve: (MpesaReviewRecordEntity, TransactionType, Long) -> Unit,
+    onClearError: () -> Unit,
+) {
+    var pendingRecord by remember { mutableStateOf<MpesaReviewRecordEntity?>(null) }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .testTag("history_review_section"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Needs review", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "These M-Pesa notices were not recognised. They are excluded from your " +
+                    "totals until you resolve them, and no message text is ever stored.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            state.pendingReversals.forEach { pending ->
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Filled.WarningAmber,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "Reversal of ${pending.referencedCode}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.testTag("pending_reversal_${pending.referencedCode}"),
+                        )
+                        Text(
+                            text = "The original transaction has not arrived yet. It will be " +
+                                "marked reversed automatically when it does.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            state.reviewRecords.forEach { record ->
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = record.transactionCode ?: "No transaction code",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("review_record_${record.id}"),
+                        )
+                        Text(
+                            text = buildString {
+                                append(if (record.amountCents != null) {
+                                    formatKes(record.amountCents)
+                                } else {
+                                    "Amount not stated"
+                                })
+                                append(" · ")
+                                append(formatTransactionTime(record.receivedAt))
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(
+                        onClick = { pendingRecord = record },
+                        enabled = !state.isResolvingReview,
+                        modifier = Modifier.testTag("review_resolve_${record.id}"),
+                    ) {
+                        Text("Resolve")
+                    }
+                }
+            }
+
+            state.reviewError?.let { error ->
+                Spacer(Modifier.height(8.dp))
+                Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+
+    pendingRecord?.let { record ->
+        ResolveReviewDialog(
+            record = record,
+            isResolving = state.isResolvingReview,
+            onConfirm = { type, amountCents ->
+                pendingRecord = null
+                onResolve(record, type, amountCents)
+            },
+            onDismiss = {
+                pendingRecord = null
+                onClearError()
+            },
+        )
+    }
+}
+
+@Composable
+private fun ResolveReviewDialog(
+    record: MpesaReviewRecordEntity,
+    isResolving: Boolean,
+    onConfirm: (TransactionType, Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var amountInput by remember(record.id) {
+        mutableStateOf(record.amountCents?.let(::minorUnitsToInput) ?: "")
+    }
+    var type by remember(record.id) { mutableStateOf(TransactionType.EXPENSE) }
+    var amountError by remember(record.id) { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!isResolving) onDismiss() },
+        title = { Text("Resolve this notice") },
+        text = {
+            Column {
+                Text(
+                    text = "Tell the app what this M-Pesa notice was. Only the details you " +
+                        "enter are saved.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(TransactionType.EXPENSE, TransactionType.INCOME, TransactionType.TRANSFER)
+                        .forEach { option ->
+                            FilterChip(
+                                selected = type == option,
+                                onClick = { if (!isResolving) type = option },
+                                label = { Text(transactionTypeLabel(option)) },
+                            )
+                        }
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = amountInput,
+                    onValueChange = {
+                        amountInput = it
+                        amountError = null
+                    },
+                    label = { Text("Amount (KES)") },
+                    isError = amountError != null,
+                    supportingText = amountError?.let { { Text(it) } },
+                    singleLine = true,
+                    enabled = !isResolving,
+                    modifier = Modifier.fillMaxWidth().testTag("review_amount_input"),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    when (val parsed = parseKesAmount(amountInput)) {
+                        is ParsedAmount.Valid -> onConfirm(type, parsed.minorUnits)
+                        is ParsedAmount.Invalid -> amountError = parsed.message
+                    }
+                },
+                enabled = !isResolving,
+                modifier = Modifier.testTag("review_confirm"),
+            ) {
+                Text(if (isResolving) "Saving…" else "Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isResolving, modifier = Modifier.testTag("review_cancel")) {
+                Text("Cancel")
+            }
+        },
+    )
 }
 
 @Composable

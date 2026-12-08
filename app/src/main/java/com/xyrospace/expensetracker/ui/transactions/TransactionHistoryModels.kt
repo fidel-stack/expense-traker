@@ -1,7 +1,9 @@
 package com.xyrospace.expensetracker.ui.transactions
 
+import com.xyrospace.expensetracker.data.model.MessageTypes
 import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.model.TransactionSource
+import com.xyrospace.expensetracker.data.model.TransactionStatus
 import com.xyrospace.expensetracker.data.model.TransactionType
 import com.xyrospace.expensetracker.ui.home.formatKes
 import java.time.DayOfWeek
@@ -136,3 +138,39 @@ fun transactionSourceLabel(source: TransactionSource): String = when (source) {
     TransactionSource.MPESA -> "M-Pesa"
     TransactionSource.BANK -> "Bank"
 }
+
+fun transactionStatusLabel(status: TransactionStatus): String = when (status) {
+    TransactionStatus.ACTIVE -> "Active"
+    TransactionStatus.REVERSED -> "Reversed"
+}
+
+/**
+ * The principal a row should show. A fee-only record (a Fuliza fee) has a zero principal, so its
+ * fee is what the user actually needs to see; every other record shows its own principal and the
+ * fee is listed separately.
+ */
+fun displayedPrincipalCents(transaction: TransactionEntity): Long =
+    if (transaction.amount == 0L && transaction.feeAmountCents > 0L) {
+        transaction.feeAmountCents
+    } else {
+        transaction.amount
+    }
+
+/**
+ * Fee line for a history row. A confirmed fee shows its amount; a fee left unconfirmed by a
+ * reversal is labelled as such, because no notice states whether it was refunded. The amount is
+ * always shown from the stored record so the information is never lost.
+ */
+fun feeCaption(transaction: TransactionEntity): String? = when {
+    transaction.feeAmountCents <= 0L -> null
+    transaction.hasAmbiguousReversalFee ->
+        "Fee ${formatKes(transaction.feeAmountCents)} · unconfirmed"
+    else -> "Fee ${formatKes(transaction.feeAmountCents)}"
+}
+
+/** True when this record can be corrected from transfer to income in the details screen. */
+fun isMarkAsIncomeEligible(transaction: TransactionEntity): Boolean =
+    transaction.type == TransactionType.TRANSFER &&
+        transaction.messageType == MessageTypes.MONEY_RECEIVED &&
+        transaction.source == TransactionSource.MPESA &&
+        !transaction.isReversed

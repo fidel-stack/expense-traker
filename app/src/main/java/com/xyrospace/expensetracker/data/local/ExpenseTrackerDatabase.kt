@@ -8,8 +8,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.xyrospace.expensetracker.data.model.TransactionEntity
 
 @Database(
-    entities = [TransactionEntity::class, CategoryEntity::class, RecipientRuleEntity::class],
-    version = 2,
+    entities = [
+        TransactionEntity::class,
+        CategoryEntity::class,
+        RecipientRuleEntity::class,
+        PendingReversalEntity::class,
+        MpesaReviewRecordEntity::class,
+    ],
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(TransactionConverters::class)
@@ -17,6 +23,8 @@ abstract class ExpenseTrackerDatabase : RoomDatabase() {
     abstract fun transactionDao(): TransactionDao
     abstract fun categoryDao(): CategoryDao
     abstract fun recipientRuleDao(): RecipientRuleDao
+    abstract fun pendingReversalDao(): PendingReversalDao
+    abstract fun mpesaReviewRecordDao(): MpesaReviewRecordDao
 
     companion object {
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
@@ -121,6 +129,74 @@ abstract class ExpenseTrackerDatabase : RoomDatabase() {
                     "CREATE UNIQUE INDEX index_recipient_rules_normalized_recipient ON recipient_rules(normalized_recipient)",
                 )
                 database.execSQL("CREATE INDEX index_recipient_rules_category ON recipient_rules(category)")
+                DatabaseIntegrityTriggers.install(database)
+            }
+        }
+
+        /**
+         * Stage 6: separate transaction fees, a composite external identity, reversal lifecycle
+         * columns, and the two tables that hold out-of-order reversals and unclassifiable notices.
+         *
+         * Every statement is additive or index-level; no row is dropped or rewritten, so amounts,
+         * codes, sources, manual entries, categories and recipient rules all survive untouched.
+         * Existing rows backfill `message_type` with the empty value, which keeps the previous
+         * "one row per code" guarantee for records that were not imported from an SMS.
+         */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "ALTER TABLE transactions ADD COLUMN fee_amount_cents INTEGER NOT NULL DEFAULT 0",
+                )
+                database.execSQL(
+                    "ALTER TABLE transactions ADD COLUMN message_type TEXT NOT NULL DEFAULT ''",
+                )
+                database.execSQL(
+                    "ALTER TABLE transactions ADD COLUMN status TEXT NOT NULL DEFAULT 'active'",
+                )
+                database.execSQL("ALTER TABLE transactions ADD COLUMN reversed_at INTEGER")
+                database.execSQL("ALTER TABLE transactions ADD COLUMN reversal_reference TEXT")
+
+                database.execSQL("DROP INDEX IF EXISTS index_transactions_transaction_code")
+                database.execSQL(
+                    """CREATE UNIQUE INDEX IF NOT EXISTS index_transactions_transaction_code_message_type
+                        ON transactions(transaction_code, message_type)""".trimIndent(),
+                )
+
+                database.execSQL(
+                    """CREATE TABLE IF NOT EXISTS pending_reversals (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        referenced_code TEXT NOT NULL,
+                        amount_cents INTEGER,
+                        received_at INTEGER NOT NULL,
+                        created_timestamp INTEGER NOT NULL
+                    )""".trimIndent(),
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_pending_reversals_referenced_code " +
+                        "ON pending_reversals(referenced_code)",
+                )
+
+                database.execSQL(
+                    """CREATE TABLE IF NOT EXISTS mpesa_review_records (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        identity_key TEXT NOT NULL,
+                        transaction_code TEXT,
+                        amount_cents INTEGER,
+                        received_at INTEGER NOT NULL,
+                        reason TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        resolved_transaction_id INTEGER,
+                        created_timestamp INTEGER NOT NULL
+                    )""".trimIndent(),
+                )
+                database.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_mpesa_review_records_identity_key " +
+                        "ON mpesa_review_records(identity_key)",
+                )
+
+                // Idempotent seed: upgrades gain the two Stage 6 categories without touching
+                // anything a user has already renamed or recoloured.
+                DefaultCategories.seed(database)
                 DatabaseIntegrityTriggers.install(database)
             }
         }
