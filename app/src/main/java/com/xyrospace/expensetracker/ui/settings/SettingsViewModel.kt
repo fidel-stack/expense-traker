@@ -48,6 +48,8 @@ data class RuleDialogState(
     val ruleId: Long? = null,
     val recipientName: String = "",
     val category: String? = null,
+    /** Its transactions are transfers, filed under `Self transfer` unless another is chosen. */
+    val isOwnAccount: Boolean = false,
     val errorMessage: String? = null,
 )
 
@@ -409,7 +411,15 @@ class SettingsViewModel @Inject constructor(
 
     fun onEditRuleClick(rule: RecipientRuleEntity) {
         dialogs.update {
-            it.copy(rule = RuleDialogState(rule.id, rule.recipientName, rule.category))
+            it.copy(
+                rule = RuleDialogState(
+                    ruleId = rule.id,
+                    recipientName = rule.recipientName,
+                    category = rule.category
+                        .takeUnless { name -> name == MerchantCategoryResolver.UNCATEGORIZED },
+                    isOwnAccount = rule.isOwnAccount,
+                ),
+            )
         }
     }
 
@@ -418,7 +428,34 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun onRuleCategoryChange(category: String) {
-        dialogs.update { it.copy(rule = it.rule?.copy(category = category, errorMessage = null)) }
+        dialogs.update {
+            it.copy(
+                rule = it.rule?.copy(
+                    category = category,
+                    isOwnAccount = it.rule.isOwnAccount ||
+                        category == MerchantCategoryResolver.SELF_TRANSFER,
+                    errorMessage = null,
+                ),
+            )
+        }
+    }
+
+    fun onRuleOwnAccountChange(isOwnAccount: Boolean) {
+        dialogs.update {
+            val selfTransfer = MerchantCategoryResolver.SELF_TRANSFER
+            val category = it.rule?.category
+            it.copy(
+                rule = it.rule?.copy(
+                    isOwnAccount = isOwnAccount,
+                    category = if (isOwnAccount) {
+                        category ?: selfTransfer
+                    } else {
+                        category.takeUnless { name -> name == selfTransfer }
+                    },
+                    errorMessage = null,
+                ),
+            )
+        }
     }
 
     fun dismissRuleDialog() {
@@ -434,7 +471,13 @@ class SettingsViewModel @Inject constructor(
         }
         viewModelScope.launch {
             try {
-                when (recipientRules.save(dialog.ruleId, dialog.recipientName, category)) {
+                val result = recipientRules.save(
+                    id = dialog.ruleId,
+                    recipientName = dialog.recipientName,
+                    category = category,
+                    isOwnAccount = dialog.isOwnAccount,
+                )
+                when (result) {
                     RecipientRuleResult.SAVED -> dismissRuleDialog()
                     RecipientRuleResult.DUPLICATE ->
                         showRuleError("Another rule already covers this name. Edit that one instead.")

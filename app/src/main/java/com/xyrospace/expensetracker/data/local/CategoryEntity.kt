@@ -52,6 +52,8 @@ object DefaultCategories {
         CategoryEntity(name = "Bank transfer", icon = "account_balance_wallet", color = "#0277BD"),
         CategoryEntity(name = "Ziidi investment", icon = "savings", color = "#00897B"),
         CategoryEntity(name = "Subscriptions", icon = "autorenew", color = "#4527A0"),
+        // Stage 13: money moved between the user's own accounts.
+        CategoryEntity(name = "Self transfer", icon = "swap_horiz", color = "#455A64"),
     )
 
     fun seed(database: SupportSQLiteDatabase) {

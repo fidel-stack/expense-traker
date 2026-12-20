@@ -220,31 +220,91 @@ class TransactionFormModelsTest {
     }
 
     @Test
-    fun transfersCannotBeConvertedToIncomeOrExpenseWhenEdited() {
-        val existing = TransactionEntity(
+    fun aSavedTransactionCanBecomeATransferAndChangeBack() {
+        val payment = TransactionEntity(
             id = 9L,
             amount = 1_000,
-            type = TransactionType.TRANSFER,
-            category = "Cash",
-            date = 100L,
-            source = TransactionSource.BANK,
-            transactionCode = "TRX-9",
-            createdTimestamp = 10L,
-        )
-        val state = TransactionFormState(
-            transactionId = 9L,
-            existing = existing,
-            amountInput = "10",
             type = TransactionType.EXPENSE,
-            category = "Cash",
-            date = LocalDate.of(1970, 1, 1),
-            categories = categories,
+            category = UNCATEGORIZED_CATEGORY,
+            date = 100L,
+            source = TransactionSource.MPESA,
+            transactionCode = "TRX-9",
+            needsReview = true,
+            createdTimestamp = 10L,
+            feeAmountCents = 13L,
         )
-        assertFalse(state.canChangeType)
-        val edited = buildEditedTransaction(existing, state, 1_000L, "Cash", 10L, utc)
-        assertEquals(TransactionType.TRANSFER, edited.type)
-        assertEquals("TRX-9", edited.transactionCode)
-        assertEquals(TransactionSource.BANK, edited.source)
-        assertFalse(edited.needsReview)
+        fun edit(existing: TransactionEntity, type: TransactionType) = buildEditedTransaction(
+            existing = existing,
+            state = TransactionFormState(
+                transactionId = 9L,
+                existing = existing,
+                type = type,
+                category = UNCATEGORIZED_CATEGORY,
+                date = LocalDate.of(1970, 1, 1),
+            ),
+            amountMinor = 1_000L,
+            categoryName = UNCATEGORIZED_CATEGORY,
+            nowMillis = 10L,
+            zoneId = utc,
+        )
+
+        val transfer = edit(payment, TransactionType.TRANSFER)
+        assertEquals(TransactionType.TRANSFER, transfer.type)
+        assertFalse(transfer.needsReview)
+        // Only the fee is still spending.
+        assertEquals(13L, transfer.expenseContributionCents())
+
+        // Changing back restores the original record completely.
+        assertEquals(payment, edit(transfer, TransactionType.EXPENSE))
+    }
+
+    private val withSelfTransfer =
+        categories + CategoryEntity(name = SELF_TRANSFER_CATEGORY, icon = "swap_horiz", color = "#455A64")
+
+    private fun editing(category: String, type: TransactionType = TransactionType.EXPENSE) =
+        TransactionFormState(
+            transactionId = 9L,
+            existing = TransactionEntity(
+                id = 9L,
+                amount = 1_000,
+                type = type,
+                category = category,
+                date = 100L,
+                source = TransactionSource.MPESA,
+                createdTimestamp = 10L,
+            ),
+            type = type,
+            category = category,
+            categories = withSelfTransfer,
+        )
+
+    @Test
+    fun markingATransferFilesItUnderSelfTransferAndUndoingRestoresTheCategory() {
+        listOf("Food", UNCATEGORIZED_CATEGORY).forEach { original ->
+            val transfer = editing(original).withType(TransactionType.TRANSFER)
+            assertEquals(SELF_TRANSFER_CATEGORY, transfer.category)
+            assertEquals(editing(original), transfer.withType(TransactionType.EXPENSE))
+        }
+        // A saved self transfer has no earlier category to return to.
+        val saved = editing(SELF_TRANSFER_CATEGORY, TransactionType.TRANSFER)
+        assertEquals(UNCATEGORIZED_CATEGORY, saved.withType(TransactionType.EXPENSE).category)
+    }
+
+    @Test
+    fun aCategoryTheUserJustChoseIsKeptWhenMarkingATransfer() {
+        val state = editing("Food").withCategory("Other").withType(TransactionType.TRANSFER)
+        assertEquals("Other", state.category)
+    }
+
+    @Test
+    fun choosingSelfTransferMakesATransferUntilAnotherCategoryIsChosen() {
+        val income = editing("Food", TransactionType.INCOME)
+        val transfer = income.withCategory(SELF_TRANSFER_CATEGORY)
+        assertEquals(TransactionType.TRANSFER, transfer.type)
+        assertEquals(TransactionType.INCOME, transfer.withCategory("Food").type)
+
+        // A transfer the user chose as such stays one, whatever its category.
+        val chosen = editing("Food").withType(TransactionType.TRANSFER).withCategory("Other")
+        assertEquals(TransactionType.TRANSFER, chosen.type)
     }
 }

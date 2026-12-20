@@ -141,7 +141,11 @@ class TransactionDetailViewModel @Inject constructor(
         actions.update { it.copy(isMarkingAsIncome = true, errorMessage = null) }
         viewModelScope.launch {
             try {
-                transactionRepository.update(transaction.copy(type = TransactionType.INCOME))
+                val category = transaction.category
+                    .takeUnless { it == SELF_TRANSFER_CATEGORY } ?: UNCATEGORIZED_CATEGORY
+                transactionRepository.update(
+                    transaction.copy(type = TransactionType.INCOME, category = category),
+                )
                 actions.update { it.copy(isMarkingAsIncome = false) }
             } catch (error: CancellationException) {
                 throw error

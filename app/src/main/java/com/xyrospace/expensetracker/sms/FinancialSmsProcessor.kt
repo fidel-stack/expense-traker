@@ -1,6 +1,7 @@
 package com.xyrospace.expensetracker.sms
 
 import com.xyrospace.expensetracker.BuildConfig
+import com.xyrospace.expensetracker.data.categorization.MerchantCategory
 import com.xyrospace.expensetracker.data.categorization.MerchantCategoryResolver
 import com.xyrospace.expensetracker.data.categorization.MerchantKeywords
 import com.xyrospace.expensetracker.data.local.CategoryDao
@@ -11,6 +12,7 @@ import com.xyrospace.expensetracker.data.local.PendingReferenceEntity
 import com.xyrospace.expensetracker.data.local.PendingReversalDao
 import com.xyrospace.expensetracker.data.local.PendingReversalEntity
 import com.xyrospace.expensetracker.data.local.RecipientRuleDao
+import com.xyrospace.expensetracker.data.local.RecipientRuleEntity
 import com.xyrospace.expensetracker.data.local.ReferenceEventTypes
 import com.xyrospace.expensetracker.data.local.ReferenceTypes
 import com.xyrospace.expensetracker.data.local.ReviewReason
@@ -87,9 +89,9 @@ class FinancialSmsProcessor @Inject constructor(
     /**
      * Runs [persist] atomically, then asks for a category when the transaction it added has none.
      *
-     * [persist] returns the id of a new row, or null when nothing was added, so a redelivered
-     * message never asks again. Asking happens after the commit: a question must never point at a
-     * transaction that was rolled back.
+     * [persist] returns the id of a new row, or null when there is nothing to ask: nothing was
+     * added, or the user already said the money only moves between their own accounts. Asking
+     * happens after the commit: a question must never point at a transaction that was rolled back.
      */
     private suspend fun store(persist: suspend () -> Long?) {
         val id = transactionRunner.run(persist) ?: return
@@ -245,7 +247,7 @@ class FinancialSmsProcessor @Inject constructor(
         val needsReview = draft.needsReview || category.needsReview
         val entity = TransactionEntity(
             amount = draft.amountCents,
-            type = draft.type,
+            type = if (category.isOwnAccount) TransactionType.TRANSFER else draft.type,
             category = category.name,
             recipient = draft.recipient,
             date = draft.timestampMillis,
@@ -381,7 +383,7 @@ class FinancialSmsProcessor @Inject constructor(
         }
 
         resolveOpenReviewRecords(draft.transactionCode, id)
-        return id
+        return id.takeUnless { category.isOwnAccount }
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -414,16 +416,17 @@ class FinancialSmsProcessor @Inject constructor(
 
     private suspend fun persistDraft(draft: MpesaTransactionDraft, source: TransactionSource): Long? {
         val category = resolveCategory(draft)
+        val type = if (category.isOwnAccount) TransactionType.TRANSFER else draft.type
         val entity = TransactionEntity(
             amount = draft.amountCents,
-            type = draft.type,
-            category = category,
+            type = type,
+            category = category.name,
             recipient = draft.recipient,
             date = draft.timestampMillis,
             source = source,
             transactionCode = draft.transactionCode,
             needsReview = draft.needsReview ||
-                (draft.type == TransactionType.EXPENSE && category == UNCATEGORIZED),
+                (type == TransactionType.EXPENSE && category.name == UNCATEGORIZED),
             description = "",
             createdTimestamp = System.currentTimeMillis(),
             feeAmountCents = draft.feeCents,
@@ -491,7 +494,7 @@ class FinancialSmsProcessor @Inject constructor(
         reconcilePendingReversal(code, insertedId = id)
         reconcilePendingReferences(code, id)
         resolveOpenReviewRecords(code, id)
-        return id
+        return id.takeUnless { category.isOwnAccount }
     }
 
     /**
@@ -553,7 +556,7 @@ class FinancialSmsProcessor @Inject constructor(
      * Categorisation priority for M-Pesa records: type-specific rules first, then the user's
      * recipient rules, then built-in merchant keywords, then `Uncategorized`.
      */
-    private suspend fun resolveCategory(draft: MpesaTransactionDraft): String {
+    private suspend fun resolveCategory(draft: MpesaTransactionDraft): MerchantCategory {
         val typeRule = when (draft.messageType) {
             MessageTypes.AIRTIME -> AIRTIME_CATEGORY
             MessageTypes.FULIZA_FEE -> FEES_CATEGORY
@@ -567,40 +570,48 @@ class FinancialSmsProcessor @Inject constructor(
             -> ZIIDI_CATEGORY
             else -> null
         }
-        if (typeRule != null) return existingCategory(typeRule)
+        if (typeRule != null) return decide(typeRule)
 
-        val recipient = draft.recipient?.takeIf { it.isNotBlank() } ?: return UNCATEGORIZED
+        val recipient = draft.recipient?.takeIf { it.isNotBlank() } ?: return decide(UNCATEGORIZED)
 
         if (draft.messageType == MessageTypes.PAYBILL_PAYMENT) {
             val service = recipient.substringBefore(ACCOUNT_SEPARATOR)
-            if (service.equals(AIRTIME_SERVICE, ignoreCase = true)) return existingCategory(AIRTIME_CATEGORY)
+            if (service.equals(AIRTIME_SERVICE, ignoreCase = true)) return decide(AIRTIME_CATEGORY)
             // A rule for this exact account is more specific than one for the whole service.
             val rule = recipientRuleDao.findMatching(recipient) ?: recipientRuleDao.findMatching(service)
             // Only the service name is compared with keywords: the account is free text.
-            return existingCategory(
+            return decide(
                 rule?.category ?: MerchantKeywords.categoryFor(draft.messageType, service) ?: UNCATEGORIZED,
+                rule,
             )
         }
         val rule = recipientRuleDao.findMatching(recipient)
-        return existingCategory(
+        return decide(
             rule?.category ?: MerchantKeywords.categoryFor(draft.messageType, recipient) ?: UNCATEGORIZED,
+            rule,
         )
     }
 
+    private suspend fun decide(category: String, rule: RecipientRuleEntity? = null) = MerchantCategory(
+        name = existingCategory(category),
+        needsReview = false,
+        isOwnAccount = rule?.isOwnAccount == true,
+    )
+
     /** Bank payments use the mandatory merchant priority order, including recurrence detection. */
-    private suspend fun resolveBankCategory(draft: BankTransactionDraft): MerchantCategoryWrapper {
+    private suspend fun resolveBankCategory(draft: BankTransactionDraft): MerchantCategory {
         val fixed = when (draft.messageType) {
             MessageTypes.ZIIDI_INVESTMENT,
             MessageTypes.ZIIDI_WITHDRAWAL,
             -> ZIIDI_CATEGORY
             else -> null
         }
-        if (fixed != null) return MerchantCategoryWrapper(existingCategory(fixed), needsReview = false)
+        if (fixed != null) return MerchantCategory(existingCategory(fixed), needsReview = false)
 
         if (draft.merchantKey.isBlank() && draft.recipient.isNullOrBlank()) {
-            return MerchantCategoryWrapper(UNCATEGORIZED, needsReview = true)
+            return MerchantCategory(UNCATEGORIZED, needsReview = true)
         }
-        val resolved = merchantCategoryResolver.resolve(
+        return merchantCategoryResolver.resolve(
             merchantKey = draft.merchantKey.ifBlank { MerchantIdentity.normalize(draft.recipient.orEmpty()) },
             displayName = draft.recipient,
             amountCents = draft.amountCents,
@@ -608,10 +619,7 @@ class FinancialSmsProcessor @Inject constructor(
             occurredAtMillis = draft.timestampMillis,
             messageType = draft.messageType,
         )
-        return MerchantCategoryWrapper(resolved.name, resolved.needsReview)
     }
-
-    private data class MerchantCategoryWrapper(val name: String, val needsReview: Boolean)
 
     /** Never references a category the user has removed; falls back to `Uncategorized`. */
     private suspend fun existingCategory(name: String): String =

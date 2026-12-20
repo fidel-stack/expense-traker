@@ -14,7 +14,12 @@ import javax.inject.Singleton
 import kotlin.math.abs
 
 /** A categorisation decision, including whether the user still needs to confirm it. */
-data class MerchantCategory(val name: String, val needsReview: Boolean)
+data class MerchantCategory(
+    val name: String,
+    val needsReview: Boolean,
+    /** The user said this is their own account, so the money is transferred, not spent or earned. */
+    val isOwnAccount: Boolean = false,
+)
 
 /**
  * Applies the mandatory merchant categorisation priority:
@@ -47,7 +52,8 @@ class MerchantCategoryResolver @Inject constructor(
         // 1. Saved recipient rule.
         val ruleName = displayName?.takeIf { it.isNotBlank() } ?: merchantKey
         recipientRuleDao.findMatching(ruleName)?.let { rule ->
-            return categorized(rule.category, needsReview = false)
+            val decision = categorized(rule.category, needsReview = false)
+            return if (rule.isOwnAccount) decision.copy(needsReview = false, isOwnAccount = true) else decision
         }
         if (merchantKey.isBlank()) return MerchantCategory(UNCATEGORIZED, needsReview = true)
 
@@ -102,6 +108,9 @@ class MerchantCategoryResolver @Inject constructor(
     companion object {
         const val UNCATEGORIZED = "Uncategorized"
         const val SUBSCRIPTIONS = "Subscriptions"
+
+        /** Belongs to transfers only: choosing it always means the money was not spent. */
+        const val SELF_TRANSFER = "Self transfer"
 
         /** 25–35 days (monthly) or 360–370 days (yearly). */
         val MONTHLY_WINDOW = 25L..35L

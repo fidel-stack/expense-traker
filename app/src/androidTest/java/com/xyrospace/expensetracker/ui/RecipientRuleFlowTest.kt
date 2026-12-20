@@ -26,6 +26,7 @@ import com.xyrospace.expensetracker.sms.SmsPermissionManager
 import com.xyrospace.expensetracker.ui.settings.SettingsUiState
 import com.xyrospace.expensetracker.ui.settings.SettingsViewModel
 import com.xyrospace.expensetracker.ui.transactions.AddTransactionViewModel
+import com.xyrospace.expensetracker.ui.transactions.RuleQuestion
 import com.xyrospace.expensetracker.ui.transactions.TransactionFormState
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -151,6 +152,96 @@ class RecipientRuleFlowTest {
         assertTrue(ruleDao.getAll().isEmpty())
     }
 
+    private suspend fun totals() = database.transactionDao()
+        .observeMonthlyAmountsByTypeAndCategory(0L, 10_000L).first()
+        .associate { (it.type to it.category) to it.amount }
+
+    @Test
+    fun markingATransferTakesTheAmountButNotTheFeeOutOfTheTotalsAndCanBeUndone() = runBlocking {
+        val id = insertCardPayment()
+        val dao = database.transactionDao()
+        val payment = dao.getById(id)!!.copy(feeAmountCents = 1_300L)
+        dao.update(payment)
+        val spending = mapOf(
+            ("expense" to "Uncategorized") to 2_320L,
+            ("expense" to "Fees and charges") to 1_300L,
+        )
+        assertEquals(spending, totals())
+
+        val editor = editor(id)
+        editor.onTypeChange(TransactionType.TRANSFER)
+        editor.save()
+        assertEquals(
+            RuleQuestion.OWN_ACCOUNT,
+            editor.await { it.isSaved || it.isAskingAboutRule }.ruleQuestion,
+        )
+        editor.onRuleAnswer(applyToAll = false)
+        editor.await { it.isSaved }
+        assertTrue(ruleDao.getAll().isEmpty())
+        assertEquals(
+            payment.copy(
+                type = TransactionType.TRANSFER,
+                category = "Self transfer",
+                needsReview = false,
+            ),
+            dao.getById(id),
+        )
+        assertEquals(mapOf(("expense" to "Fees and charges") to 1_300L), totals())
+        assertEquals(listOf(id), dismissed)
+
+        val undo = editor(id)
+        undo.onTypeChange(TransactionType.EXPENSE)
+        undo.save()
+        assertFalse(undo.await { it.isSaved || it.isAskingAboutRule }.isAskingAboutRule)
+        assertEquals(payment, dao.getById(id))
+        assertEquals(spending, totals())
+    }
+
+    @Test
+    fun choosingTheSelfTransferCategoryAlsoTakesThePaymentOutOfTheTotals() = runBlocking {
+        val id = insertCardPayment()
+        val editor = editor(id)
+        editor.onCategoryChange("Self transfer")
+        editor.save()
+        editor.await { it.ruleQuestion == RuleQuestion.OWN_ACCOUNT }
+        editor.onRuleAnswer(applyToAll = true)
+        editor.await { it.isSaved }
+
+        assertEquals(TransactionType.TRANSFER, database.transactionDao().getById(id)!!.type)
+        assertTrue(totals().isEmpty())
+        assertTrue(ruleDao.getAll().single().isOwnAccount)
+    }
+
+    @Test
+    fun anOwnAccountIsRememberedAndCanBeForgottenAgain() = runBlocking {
+        val id = insertCardPayment()
+        val editor = editor(id)
+        editor.onTypeChange(TransactionType.TRANSFER)
+        editor.save()
+        editor.await { it.ruleQuestion == RuleQuestion.OWN_ACCOUNT }
+        editor.onRuleAnswer(applyToAll = true)
+        editor.await { it.isSaved }
+        val rule = ruleDao.getAll().single()
+        assertEquals("EXAMPLE* CLOUD", rule.recipientName)
+        assertTrue(rule.isOwnAccount)
+        assertEquals("Self transfer", rule.category)
+
+        // Another payment to the same account has nothing left to ask.
+        val covered = editor(insertCardPayment())
+        covered.onTypeChange(TransactionType.TRANSFER)
+        covered.save()
+        assertFalse(covered.await { it.isSaved || it.isAskingAboutRule }.isAskingAboutRule)
+
+        val undo = editor(id)
+        undo.onTypeChange(TransactionType.EXPENSE)
+        undo.save()
+        undo.await { it.ruleQuestion == RuleQuestion.NOT_OWN_ACCOUNT }
+        undo.onRuleAnswer(applyToAll = true)
+        undo.await { it.isSaved }
+        assertEquals(TransactionType.EXPENSE, database.transactionDao().getById(id)!!.type)
+        assertTrue(ruleDao.getAll().isEmpty())
+    }
+
     @Test
     fun dismissingTheQuestionSavesNothing() = runBlocking {
         val id = insertCardPayment()
@@ -236,6 +327,23 @@ class RecipientRuleFlowTest {
         settings.confirmRule()
         settings.await { it.ruleDialog?.errorMessage != null }
         settings.dismissRuleDialog()
+
+        // An own account is filed under Self transfer without choosing it.
+        settings.onAddRuleClick()
+        settings.onRuleNameChange("My second number")
+        settings.onRuleOwnAccountChange(true)
+        settings.confirmRule()
+        val own = settings.await { it.recipientRules.size == 2 && it.ruleDialog == null }
+            .recipientRules.single { it.isOwnAccount }
+        assertEquals("My second number", own.recipientName)
+        assertEquals("Self transfer", own.category)
+        // Without the flag the same rule would decide nothing, so a category is required.
+        settings.onEditRuleClick(own)
+        settings.onRuleOwnAccountChange(false)
+        settings.confirmRule()
+        settings.await { it.ruleDialog?.errorMessage != null }
+        settings.dismissRuleDialog()
+        ruleDao.deleteById(own.id)
 
         val rule: RecipientRuleEntity = ruleDao.getAll().single()
         assertEquals("Shopping", rule.category)

@@ -9,6 +9,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
@@ -16,7 +19,10 @@ import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Percent
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -56,6 +62,12 @@ fun categoryIconFor(icon: String): ImageVector = when (icon) {
     "payments" -> Icons.Filled.Payments
     "groups" -> Icons.Filled.Groups
     "more_horiz" -> Icons.Filled.MoreHoriz
+    "percent" -> Icons.Filled.Percent
+    "account_balance" -> Icons.Filled.AccountBalance
+    "account_balance_wallet" -> Icons.Filled.AccountBalanceWallet
+    "savings" -> Icons.Filled.Savings
+    "autorenew" -> Icons.Filled.Autorenew
+    "swap_horiz" -> Icons.Filled.SwapHoriz
     else -> Icons.AutoMirrored.Filled.HelpOutline
 }
 
