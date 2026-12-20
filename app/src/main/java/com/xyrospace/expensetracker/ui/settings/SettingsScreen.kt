@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Sms
@@ -33,6 +35,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,7 +50,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,8 +66,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.xyrospace.expensetracker.data.local.CategoryEntity
+import com.xyrospace.expensetracker.data.local.RecipientRuleEntity
 import com.xyrospace.expensetracker.sms.AllowedSender
 import com.xyrospace.expensetracker.sms.SmsPermissionStatus
+import com.xyrospace.expensetracker.ui.components.CategoryAvatar
 
 @Composable
 fun SettingsScreen(
@@ -115,9 +124,33 @@ fun SettingsScreen(
         onRemoveKeywordClick = viewModel::onRemoveKeywordClick,
         onRemoveKeywordConfirm = viewModel::confirmRemoveKeyword,
         onRemoveKeywordDismiss = viewModel::dismissRemoveKeywordDialog,
+        ruleActions = RuleActions(
+            onAdd = viewModel::onAddRuleClick,
+            onEdit = viewModel::onEditRuleClick,
+            onNameChange = viewModel::onRuleNameChange,
+            onCategoryChange = viewModel::onRuleCategoryChange,
+            onConfirm = viewModel::confirmRule,
+            onDismiss = viewModel::dismissRuleDialog,
+            onRemove = viewModel::onRemoveRuleClick,
+            onRemoveConfirm = viewModel::confirmRemoveRule,
+            onRemoveDismiss = viewModel::dismissRemoveRuleDialog,
+        ),
         modifier = modifier,
     )
 }
+
+/** Everything the recipient-rule section can ask for. */
+class RuleActions(
+    val onAdd: () -> Unit = {},
+    val onEdit: (RecipientRuleEntity) -> Unit = {},
+    val onNameChange: (String) -> Unit = {},
+    val onCategoryChange: (String) -> Unit = {},
+    val onConfirm: () -> Unit = {},
+    val onDismiss: () -> Unit = {},
+    val onRemove: (RecipientRuleEntity) -> Unit = {},
+    val onRemoveConfirm: () -> Unit = {},
+    val onRemoveDismiss: () -> Unit = {},
+)
 
 @Composable
 fun SettingsContent(
@@ -141,6 +174,7 @@ fun SettingsContent(
     onRemoveKeywordClick: (String) -> Unit = {},
     onRemoveKeywordConfirm: () -> Unit = {},
     onRemoveKeywordDismiss: () -> Unit = {},
+    ruleActions: RuleActions = RuleActions(),
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize().testTag("screen_settings")) {
@@ -182,7 +216,9 @@ fun SettingsContent(
                 if (state.allowedSenders.isEmpty()) {
                     item { EmptyAllowlistCard() }
                 }
-                items(state.allowedSenders, key = { it.senderId }) { sender ->
+                // Keys are namespaced: a sender and a keyword can have the same text, and equal keys
+                // in one LazyColumn crash it.
+                items(state.allowedSenders, key = { "sender-${it.senderId}" }) { sender ->
                     SenderRow(sender = sender, onRemove = { onRemoveSenderClick(sender) })
                 }
                 item {
@@ -195,6 +231,33 @@ fun SettingsContent(
                         Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Add Sender")
+                    }
+                }
+                item { SectionHeader("Recipient Rules") }
+                item {
+                    Text(
+                        text = "New payments to these recipients always get the category you " +
+                            "chose, ahead of keywords and recurring payments. You can also save " +
+                            "a rule while editing a transaction.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                items(state.recipientRules, key = { "rule-${it.id}" }) { rule ->
+                    RuleRow(
+                        rule = rule,
+                        onEdit = { ruleActions.onEdit(rule) },
+                        onRemove = { ruleActions.onRemove(rule) },
+                    )
+                }
+                item {
+                    OutlinedButton(
+                        onClick = ruleActions.onAdd,
+                        modifier = Modifier.fillMaxWidth().testTag("add_rule_button"),
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add Rule")
                     }
                 }
                 item { SectionHeader("Subscription Keywords") }
@@ -211,7 +274,7 @@ fun SettingsContent(
                 if (state.subscriptionKeywords.isEmpty()) {
                     item { EmptyKeywordCard() }
                 }
-                items(state.subscriptionKeywords, key = { it }) { keyword ->
+                items(state.subscriptionKeywords, key = { "keyword-$it" }) { keyword ->
                     KeywordRow(keyword = keyword, onRemove = { onRemoveKeywordClick(keyword) })
                 }
                 item {
@@ -244,6 +307,16 @@ fun SettingsContent(
             sender = sender,
             onConfirm = onRemoveSenderConfirm,
             onDismiss = onRemoveSenderDismiss,
+        )
+    }
+    state.ruleDialog?.let { dialog ->
+        RuleDialog(dialog = dialog, categories = state.ruleCategories, actions = ruleActions)
+    }
+    state.rulePendingRemoval?.let { rule ->
+        RemoveRuleDialog(
+            rule = rule,
+            onConfirm = ruleActions.onRemoveConfirm,
+            onDismiss = ruleActions.onRemoveDismiss,
         )
     }
     state.addKeywordDialog?.let { dialog ->
@@ -520,6 +593,138 @@ private fun SenderRow(sender: AllowedSender, onRemove: () -> Unit) {
             )
         }
     }
+}
+
+@Composable
+private fun RuleRow(rule: RecipientRuleEntity, onEdit: () -> Unit, onRemove: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClickLabel = "Edit rule", onClick = onEdit)
+                .testTag("rule_${rule.id}"),
+        ) {
+            Text(
+                text = rule.recipientName,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = rule.category,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(onClick = onRemove, modifier = Modifier.testTag("remove_rule_${rule.id}")) {
+            Icon(
+                imageVector = Icons.Filled.Delete,
+                contentDescription = "Remove rule for ${rule.recipientName}",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RuleDialog(
+    dialog: RuleDialogState,
+    categories: List<CategoryEntity>,
+    actions: RuleActions,
+) {
+    var showCategories by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = actions.onDismiss,
+        modifier = Modifier.testTag("rule_dialog"),
+        title = { Text(if (dialog.ruleId == null) "Add recipient rule" else "Edit recipient rule") },
+        text = {
+            Column {
+                Text(
+                    text = "Enter the name as it appears on the transaction. Upper case and " +
+                        "punctuation don't matter.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = dialog.recipientName,
+                    onValueChange = actions.onNameChange,
+                    singleLine = true,
+                    label = { Text("Recipient") },
+                    modifier = Modifier.fillMaxWidth().testTag("rule_name"),
+                )
+                Spacer(Modifier.height(12.dp))
+                Box {
+                    OutlinedButton(
+                        onClick = { showCategories = true },
+                        modifier = Modifier.fillMaxWidth().testTag("rule_category"),
+                    ) {
+                        Text(dialog.category ?: "Choose a category", modifier = Modifier.weight(1f))
+                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                    }
+                    DropdownMenu(
+                        expanded = showCategories,
+                        onDismissRequest = { showCategories = false },
+                    ) {
+                        categories.forEach { category ->
+                            DropdownMenuItem(
+                                text = { Text(category.name) },
+                                onClick = {
+                                    showCategories = false
+                                    actions.onCategoryChange(category.name)
+                                },
+                                leadingIcon = { CategoryAvatar(category = category, size = 24.dp) },
+                            )
+                        }
+                    }
+                }
+                dialog.errorMessage?.let { message ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = actions.onConfirm, modifier = Modifier.testTag("confirm_rule")) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = actions.onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun RemoveRuleDialog(
+    rule: RecipientRuleEntity,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Remove rule?") },
+        text = {
+            Text(
+                "New payments to ${rule.recipientName} will no longer be filed under " +
+                    "${rule.category}. Saved transactions are not affected.",
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = Modifier.testTag("confirm_remove_rule")) {
+                Text("Remove", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable

@@ -18,6 +18,7 @@ import com.xyrospace.expensetracker.data.local.TransactionDao
 import com.xyrospace.expensetracker.data.local.TransactionReferenceDao
 import com.xyrospace.expensetracker.data.local.TransactionRunner
 import com.xyrospace.expensetracker.data.local.TransactionReferenceEntity
+import com.xyrospace.expensetracker.data.local.findMatching
 import com.xyrospace.expensetracker.data.local.formatReference
 import com.xyrospace.expensetracker.data.model.MessageTypes
 import com.xyrospace.expensetracker.data.model.TransactionEntity
@@ -555,9 +556,11 @@ class FinancialSmsProcessor @Inject constructor(
         if (draft.messageType == MessageTypes.PAYBILL_PAYMENT) {
             val service = recipient.substringBefore(ACCOUNT_SEPARATOR)
             if (service.equals(AIRTIME_SERVICE, ignoreCase = true)) return existingCategory(AIRTIME_CATEGORY)
-            recipientRuleDao.findByRecipientName(service)?.let { return existingCategory(it.category) }
+            // A rule for this exact account is more specific than one for the whole service.
+            val rule = recipientRuleDao.findMatching(recipient) ?: recipientRuleDao.findMatching(service)
+            return rule?.let { existingCategory(it.category) } ?: UNCATEGORIZED
         }
-        recipientRuleDao.findByRecipientName(recipient)?.let { return existingCategory(it.category) }
+        recipientRuleDao.findMatching(recipient)?.let { return existingCategory(it.category) }
         return UNCATEGORIZED
     }
 

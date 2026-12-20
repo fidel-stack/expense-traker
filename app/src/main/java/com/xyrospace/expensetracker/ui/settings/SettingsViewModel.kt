@@ -4,10 +4,16 @@ import android.app.Activity
 import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.xyrospace.expensetracker.data.categorization.MerchantCategoryResolver
+import com.xyrospace.expensetracker.data.local.CategoryEntity
+import com.xyrospace.expensetracker.data.local.RecipientRuleEntity
 import com.xyrospace.expensetracker.data.preferences.SmsPreferencesRepository
 import com.xyrospace.expensetracker.data.preferences.SmsSenderAddResult
 import com.xyrospace.expensetracker.data.preferences.SubscriptionKeywordRepository
 import com.xyrospace.expensetracker.data.preferences.SubscriptionKeywordResult
+import com.xyrospace.expensetracker.data.repository.CategoryRepository
+import com.xyrospace.expensetracker.data.repository.RecipientRuleRepository
+import com.xyrospace.expensetracker.data.repository.RecipientRuleResult
 import com.xyrospace.expensetracker.sms.AllowedSender
 import com.xyrospace.expensetracker.sms.SmsPermissionManager
 import com.xyrospace.expensetracker.sms.SmsPermissionStatus
@@ -36,6 +42,14 @@ data class AddKeywordDialogState(
     val errorMessage: String? = null,
 )
 
+/** Adds a rule when [ruleId] is null, otherwise edits that rule. */
+data class RuleDialogState(
+    val ruleId: Long? = null,
+    val recipientName: String = "",
+    val category: String? = null,
+    val errorMessage: String? = null,
+)
+
 data class SettingsUiState(
     val isLoading: Boolean = true,
     val monitoringPreferenceEnabled: Boolean = false,
@@ -50,6 +64,11 @@ data class SettingsUiState(
     val subscriptionKeywords: List<String> = emptyList(),
     val addKeywordDialog: AddKeywordDialogState? = null,
     val keywordPendingRemoval: String? = null,
+    val recipientRules: List<RecipientRuleEntity> = emptyList(),
+    /** Categories a rule can assign. `Uncategorized` is left out because it decides nothing. */
+    val ruleCategories: List<CategoryEntity> = emptyList(),
+    val ruleDialog: RuleDialogState? = null,
+    val rulePendingRemoval: RecipientRuleEntity? = null,
     val errorMessage: String? = null,
 ) {
     /**
@@ -78,6 +97,8 @@ class SettingsViewModel @Inject constructor(
     private val preferencesRepository: SmsPreferencesRepository,
     private val permissionManager: SmsPermissionManager,
     private val subscriptionKeywords: SubscriptionKeywordRepository,
+    private val recipientRules: RecipientRuleRepository,
+    categoryRepository: CategoryRepository,
 ) : ViewModel() {
 
     private data class DialogState(
@@ -87,6 +108,14 @@ class SettingsViewModel @Inject constructor(
         val pendingRemoval: AllowedSender? = null,
         val addKeyword: AddKeywordDialogState? = null,
         val pendingKeywordRemoval: String? = null,
+        val rule: RuleDialogState? = null,
+        val pendingRuleRemoval: RecipientRuleEntity? = null,
+    )
+
+    private data class Categorization(
+        val keywords: List<String>,
+        val rules: List<RecipientRuleEntity>,
+        val categories: List<CategoryEntity>,
     )
 
     private val permissionStatus = MutableStateFlow(SmsPermissionStatus.NOT_GRANTED)
@@ -96,10 +125,15 @@ class SettingsViewModel @Inject constructor(
     val uiState: StateFlow<SettingsUiState> = combine(
         preferencesRepository.state,
         permissionStatus,
-        subscriptionKeywords.keywords,
+        combine(
+            subscriptionKeywords.keywords,
+            recipientRules.observeAll(),
+            categoryRepository.observeAll(),
+            ::Categorization,
+        ),
         dialogs,
         errorMessage,
-    ) { preferences, status, keywords, dialog, error ->
+    ) { preferences, status, categorization, dialog, error ->
         SettingsUiState(
             isLoading = false,
             monitoringPreferenceEnabled = preferences.monitoringEnabled,
@@ -110,9 +144,14 @@ class SettingsViewModel @Inject constructor(
             showPermissionBlockedDialog = dialog.showPermissionBlocked,
             addSenderDialog = dialog.addSender,
             senderPendingRemoval = dialog.pendingRemoval,
-            subscriptionKeywords = keywords,
+            subscriptionKeywords = categorization.keywords,
             addKeywordDialog = dialog.addKeyword,
             keywordPendingRemoval = dialog.pendingKeywordRemoval,
+            recipientRules = categorization.rules,
+            ruleCategories = categorization.categories
+                .filterNot { it.name == MerchantCategoryResolver.UNCATEGORIZED },
+            ruleDialog = dialog.rule,
+            rulePendingRemoval = dialog.pendingRuleRemoval,
             errorMessage = error,
         )
     }.catch { error ->
@@ -342,6 +381,83 @@ class SettingsViewModel @Inject constructor(
                 dialogs.update { it.copy(pendingKeywordRemoval = null) }
                 errorMessage.value = "Couldn't remove this keyword. Please try again."
             }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Recipient rules
+    // ---------------------------------------------------------------------------------------------
+
+    fun onAddRuleClick() {
+        dialogs.update { it.copy(rule = RuleDialogState()) }
+    }
+
+    fun onEditRuleClick(rule: RecipientRuleEntity) {
+        dialogs.update {
+            it.copy(rule = RuleDialogState(rule.id, rule.recipientName, rule.category))
+        }
+    }
+
+    fun onRuleNameChange(name: String) {
+        dialogs.update { it.copy(rule = it.rule?.copy(recipientName = name, errorMessage = null)) }
+    }
+
+    fun onRuleCategoryChange(category: String) {
+        dialogs.update { it.copy(rule = it.rule?.copy(category = category, errorMessage = null)) }
+    }
+
+    fun dismissRuleDialog() {
+        dialogs.update { it.copy(rule = null) }
+    }
+
+    fun confirmRule() {
+        val dialog = dialogs.value.rule ?: return
+        val category = dialog.category
+        if (category == null) {
+            showRuleError("Choose a category.")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                when (recipientRules.save(dialog.ruleId, dialog.recipientName, category)) {
+                    RecipientRuleResult.SAVED -> dismissRuleDialog()
+                    RecipientRuleResult.DUPLICATE ->
+                        showRuleError("Another rule already covers this name. Edit that one instead.")
+                    RecipientRuleResult.INVALID_NAME -> showRuleError(
+                        "Enter a name of 1–${RecipientRuleRepository.MAX_NAME_LENGTH} characters.",
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                showRuleError("Couldn't save this rule. Please try again.")
+            }
+        }
+    }
+
+    private fun showRuleError(message: String) {
+        dialogs.update { it.copy(rule = it.rule?.copy(errorMessage = message)) }
+    }
+
+    fun onRemoveRuleClick(rule: RecipientRuleEntity) {
+        dialogs.update { it.copy(pendingRuleRemoval = rule) }
+    }
+
+    fun dismissRemoveRuleDialog() {
+        dialogs.update { it.copy(pendingRuleRemoval = null) }
+    }
+
+    fun confirmRemoveRule() {
+        val rule = dialogs.value.pendingRuleRemoval ?: return
+        viewModelScope.launch {
+            try {
+                recipientRules.delete(rule.id)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                errorMessage.value = "Couldn't remove this rule. Please try again."
+            }
+            dismissRemoveRuleDialog()
         }
     }
 
