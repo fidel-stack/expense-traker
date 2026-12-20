@@ -48,6 +48,7 @@ import com.xyrospace.expensetracker.data.model.TransactionType
 import com.xyrospace.expensetracker.ui.components.CategoryAvatar
 import com.xyrospace.expensetracker.ui.components.incomeAmountColor
 import com.xyrospace.expensetracker.ui.home.formatMoney
+import com.xyrospace.expensetracker.ui.navigation.LocalBottomBarSpace
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -326,7 +327,7 @@ fun TransactionDetailContent(
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(24.dp + LocalBottomBarSpace.current))
                 }
             }
         }

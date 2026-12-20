@@ -1,6 +1,5 @@
 package com.xyrospace.expensetracker.ui.home
 
-import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -8,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,19 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.automirrored.filled.ArrowLeft
 import androidx.compose.material.icons.automirrored.filled.ArrowRight
-import androidx.compose.material.icons.filled.DirectionsBus
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.MedicalServices
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
@@ -54,7 +40,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
@@ -67,6 +52,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.xyrospace.expensetracker.data.local.CategoryEntity
 import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.model.TransactionType
+import com.xyrospace.expensetracker.ui.components.CategoryAvatar
+import com.xyrospace.expensetracker.ui.components.categoryTint
+import com.xyrospace.expensetracker.ui.components.incomeAmountColor
+import com.xyrospace.expensetracker.ui.navigation.LocalBottomBarSpace
 import java.time.YearMonth
 
 @Composable
@@ -106,7 +95,12 @@ fun HomeDashboardContent(
 
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("home_dashboard_list"),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+            start = 16.dp,
+            top = 16.dp,
+            end = 16.dp,
+            bottom = 16.dp + LocalBottomBarSpace.current,
+        ),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item {
@@ -272,7 +266,7 @@ private fun SummaryCard(
 ) {
     val amountColor = when {
         kind != SummaryKind.NET -> MaterialTheme.colorScheme.onSurface
-        amount > 0L -> Color(0xFF2E7D32)
+        amount > 0L -> incomeAmountColor()
         amount < 0L -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -341,6 +335,7 @@ private fun SpendingDonut(
             .semantics { contentDescription = "Monthly spending distribution. $distribution" },
         contentAlignment = Alignment.Center,
     ) {
+        val tints = categories.map { categoryTint(it.category) }
         Canvas(Modifier.fillMaxSize()) {
             val strokeWidth = 24.dp.toPx()
             val diameter = minOf(size.width, size.height)
@@ -361,11 +356,11 @@ private fun SpendingDonut(
                 )
             } else {
                 var startAngle = -90f
-                categories.forEach { item ->
+                categories.forEachIndexed { index, item ->
                     val sweep = (item.amountMinor.toDouble() / totalExpenses.toDouble() * 360.0).toFloat()
                     if (sweep > 0f) {
                         drawArc(
-                            color = parseCategoryColor(item.category.color),
+                            color = tints[index],
                             startAngle = startAngle,
                             sweepAngle = sweep,
                             useCenter = false,
@@ -391,7 +386,7 @@ private fun CategorySpendingRow(spending: DashboardCategorySpending, currency: S
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CategoryIcon(spending.category, 38.dp)
+        CategoryAvatar(spending.category, size = 38.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(spending.category.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -407,7 +402,7 @@ private fun RecentTransactionRow(transaction: TransactionEntity, categories: Lis
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     val errorColor = MaterialTheme.colorScheme.error
     val (amount, tint, icon) = when (transaction.type) {
-        TransactionType.INCOME -> Triple(formatMoney(transaction.amount, transaction.currency, true), Color(0xFF2E7D32), Icons.AutoMirrored.Filled.TrendingUp)
+        TransactionType.INCOME -> Triple(formatMoney(transaction.amount, transaction.currency, true), incomeAmountColor(), Icons.AutoMirrored.Filled.TrendingUp)
         TransactionType.EXPENSE -> Triple("−${formatMoney(transaction.amount, transaction.currency)}", errorColor, Icons.AutoMirrored.Filled.TrendingDown)
         TransactionType.TRANSFER -> Triple(formatMoney(transaction.amount, transaction.currency), onSurfaceVariant, Icons.Filled.SwapHoriz)
     }
@@ -415,7 +410,7 @@ private fun RecentTransactionRow(transaction: TransactionEntity, categories: Lis
         modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (category != null) CategoryIcon(category, 40.dp) else {
+        if (category != null) CategoryAvatar(category, size = 40.dp) else {
             Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -439,36 +434,4 @@ private fun RecentTransactionRow(transaction: TransactionEntity, categories: Lis
 @Composable
 private fun SectionTitle(title: String) {
     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-}
-
-@Composable
-private fun CategoryIcon(category: CategoryEntity, size: androidx.compose.ui.unit.Dp) {
-    val color = parseCategoryColor(category.color)
-    Box(
-        Modifier.size(size).clip(CircleShape).background(color.copy(alpha = 0.14f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        val icon = when (category.icon) {
-            "restaurant" -> Icons.Filled.Restaurant
-            "directions_bus" -> Icons.Filled.DirectionsBus
-            "shopping_bag" -> Icons.Filled.ShoppingBag
-            "receipt_long" -> Icons.AutoMirrored.Filled.ReceiptLong
-            "phone_android" -> Icons.Filled.PhoneAndroid
-            "medical_services" -> Icons.Filled.MedicalServices
-            "movie" -> Icons.Filled.Movie
-            "school" -> Icons.Filled.School
-            "home" -> Icons.Filled.Home
-            "payments" -> Icons.Filled.Payments
-            "groups" -> Icons.Filled.Groups
-            "more_horiz" -> Icons.Filled.MoreHoriz
-            else -> Icons.AutoMirrored.Filled.HelpOutline
-        }
-        Icon(icon, contentDescription = category.name, tint = color, modifier = Modifier.size(size * 0.55f))
-    }
-}
-
-private fun parseCategoryColor(hex: String): Color = try {
-    Color(AndroidColor.parseColor(hex))
-} catch (_: IllegalArgumentException) {
-    Color.Gray
 }

@@ -2,7 +2,6 @@ package com.xyrospace.expensetracker.ui.components
 
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -43,10 +42,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xyrospace.expensetracker.data.local.CategoryEntity
+import com.xyrospace.expensetracker.ui.theme.LocalIsDarkTheme
 
 fun parseCategoryColor(hex: String): Color = try {
     Color(AndroidColor.parseColor(hex))
@@ -54,10 +55,17 @@ fun parseCategoryColor(hex: String): Color = try {
     Color.Gray
 }
 
+/** Category colors are dark tones, so they are lightened where the background is dark too. */
+@Composable
+fun categoryTint(category: CategoryEntity): Color {
+    val color = parseCategoryColor(category.color)
+    return if (LocalIsDarkTheme.current) lerp(color, Color.White, 0.45f) else color
+}
+
 /** Positive/income color that keeps contrast in both light and dark themes. */
 @Composable
 fun incomeAmountColor(): Color =
-    if (isSystemInDarkTheme()) Color(0xFF81C784) else Color(0xFF2E7D32)
+    if (LocalIsDarkTheme.current) Color(0xFF81C784) else Color(0xFF2E7D32)
 
 /** Icons a category can be given. Every one is known to [categoryIconFor]. */
 val categoryIconChoices: List<String> = listOf(
@@ -110,7 +118,7 @@ fun CategoryAvatar(
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
 ) {
-    val color = category?.let { parseCategoryColor(it.color) } ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val color = category?.let { categoryTint(it) } ?: MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         modifier = modifier
             .size(size)

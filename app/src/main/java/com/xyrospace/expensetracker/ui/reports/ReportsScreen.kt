@@ -64,6 +64,7 @@ import com.xyrospace.expensetracker.ui.components.CategoryAvatar
 import com.xyrospace.expensetracker.ui.home.displayName
 import com.xyrospace.expensetracker.ui.home.formatMoney
 import com.xyrospace.expensetracker.ui.home.safeSubtract
+import com.xyrospace.expensetracker.ui.navigation.LocalBottomBarSpace
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -116,7 +117,12 @@ fun ReportsContent(
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("reports_list"),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                top = 16.dp,
+                end = 16.dp,
+                bottom = 16.dp + LocalBottomBarSpace.current,
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {

@@ -65,6 +65,7 @@ import com.xyrospace.expensetracker.data.model.TransactionType
 import com.xyrospace.expensetracker.ui.components.CategoryAvatar
 import com.xyrospace.expensetracker.ui.components.incomeAmountColor
 import com.xyrospace.expensetracker.ui.home.formatKes
+import com.xyrospace.expensetracker.ui.navigation.LocalBottomBarSpace
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -207,7 +208,9 @@ fun TransactionHistoryContent(
                         modifier = Modifier
                             .weight(1f)
                             .testTag("history_list"),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            bottom = 24.dp + LocalBottomBarSpace.current,
+                        ),
                     ) {
                         state.groups.forEach { group ->
                             item(key = "date-${group.date}") {
@@ -218,7 +221,7 @@ fun TransactionHistoryContent(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(MaterialTheme.colorScheme.surface)
+                                        .background(MaterialTheme.colorScheme.background)
                                         .padding(horizontal = 16.dp, vertical = 8.dp),
                                 )
                             }

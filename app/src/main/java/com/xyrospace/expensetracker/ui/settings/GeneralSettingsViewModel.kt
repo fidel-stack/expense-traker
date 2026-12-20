@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.xyrospace.expensetracker.data.export.TransactionExporter
 import com.xyrospace.expensetracker.data.model.DEFAULT_CURRENCY
 import com.xyrospace.expensetracker.data.preferences.CurrencyRepository
+import com.xyrospace.expensetracker.data.preferences.ThemeMode
+import com.xyrospace.expensetracker.data.preferences.ThemeRepository
 import com.xyrospace.expensetracker.security.AppLock
 import com.xyrospace.expensetracker.security.AppLockRepository
 import com.xyrospace.expensetracker.security.AppLockSettings
@@ -39,6 +41,7 @@ data class PinDialogState(
 }
 
 data class GeneralSettingsState(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val currency: String = DEFAULT_CURRENCY,
     val lock: AppLockSettings = AppLockSettings(),
     val canUseBiometrics: Boolean = false,
@@ -51,6 +54,7 @@ data class GeneralSettingsState(
 
 @HiltViewModel
 class GeneralSettingsViewModel @Inject constructor(
+    private val themeRepository: ThemeRepository,
     private val currencyRepository: CurrencyRepository,
     private val appLockRepository: AppLockRepository,
     private val appLock: AppLock,
@@ -63,8 +67,9 @@ class GeneralSettingsViewModel @Inject constructor(
         local,
         currencyRepository.currency,
         appLockRepository.settings,
-    ) { state, currency, lock ->
-        state.copy(currency = currency, lock = lock)
+        themeRepository.mode,
+    ) { state, currency, lock, themeMode ->
+        state.copy(currency = currency, lock = lock, themeMode = themeMode)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GeneralSettingsState())
 
     init {
@@ -79,6 +84,10 @@ class GeneralSettingsViewModel @Inject constructor(
                 hasScreenLock = deviceSecurity.hasScreenLock,
             )
         }
+    }
+
+    fun onThemeSelected(mode: ThemeMode) {
+        viewModelScope.launch { themeRepository.setMode(mode) }
     }
 
     // ---------------------------------------------------------------------------------------------

@@ -104,6 +104,11 @@ class SmsPreferencesRepository @Inject constructor(
         dataStore.edit { preferences -> preferences[Keys.PermissionRequested] = true }
     }
 
+    /** After the app gave the permission back, Android is willing to ask for it again. */
+    suspend fun forgetPermissionRequest() {
+        dataStore.edit { preferences -> preferences.remove(Keys.PermissionRequested) }
+    }
+
     /** Validates, trims and de-duplicates by normalized identity before persisting. */
     suspend fun addSender(rawSenderId: String): SmsSenderAddResult {
         val validation = SmsSenderId.validateSender(rawSenderId)

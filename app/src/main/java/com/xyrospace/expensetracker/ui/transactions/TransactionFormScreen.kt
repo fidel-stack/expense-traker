@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +53,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.xyrospace.expensetracker.data.model.MessageTypes
 import com.xyrospace.expensetracker.data.model.TransactionType
 import com.xyrospace.expensetracker.ui.components.CategoryAvatar
+import com.xyrospace.expensetracker.ui.navigation.LocalBottomBarSpace
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -144,9 +147,13 @@ fun TransactionFormContent(
             else -> Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    // Outside the scrolling, so the visible part ends above the keyboard and a
+                    // focused field is scrolled into view. The keyboard covers the navigation bar,
+                    // so only the taller of the two is kept clear.
+                    .windowInsetsPadding(
+                        WindowInsets.ime.union(WindowInsets(bottom = LocalBottomBarSpace.current)),
+                    )
                     .verticalScroll(rememberScrollState())
-                    .imePadding()
-                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {

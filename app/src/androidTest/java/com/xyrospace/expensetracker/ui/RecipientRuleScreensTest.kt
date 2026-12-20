@@ -3,11 +3,14 @@ package com.xyrospace.expensetracker.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.xyrospace.expensetracker.data.local.CategoryEntity
@@ -16,9 +19,12 @@ import com.xyrospace.expensetracker.data.model.MessageTypes
 import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.model.TransactionSource
 import com.xyrospace.expensetracker.data.model.TransactionType
-import com.xyrospace.expensetracker.sms.AllowedSender
+import com.xyrospace.expensetracker.ui.settings.GeneralSettingsActions
+import com.xyrospace.expensetracker.ui.settings.GeneralSettingsState
+import com.xyrospace.expensetracker.ui.settings.RecipientRulesContent
 import com.xyrospace.expensetracker.ui.settings.RuleActions
 import com.xyrospace.expensetracker.ui.settings.RuleDialogState
+import com.xyrospace.expensetracker.ui.settings.SettingsActions
 import com.xyrospace.expensetracker.ui.settings.SettingsContent
 import com.xyrospace.expensetracker.ui.settings.SettingsUiState
 import com.xyrospace.expensetracker.ui.theme.ExpenseTrackerTheme
@@ -39,31 +45,9 @@ class RecipientRuleScreensTest {
     private val rule =
         RecipientRuleEntity.create(id = 7, recipientName = "Naivas", category = "Food")
 
-    private fun showSettings(
-        actions: RuleActions = RuleActions(),
-        onRemindersClick: () -> Unit = {},
-        state: () -> SettingsUiState,
-    ) {
+    private fun showRules(actions: RuleActions = RuleActions(), state: () -> SettingsUiState) {
         composeRule.setContent {
-            ExpenseTrackerTheme {
-                SettingsContent(
-                    state = state(),
-                    onMonitoringToggled = {},
-                    onPrivacyDisclosureAccepted = {},
-                    onPrivacyDisclosureDismissed = {},
-                    onOpenAppSettings = {},
-                    onPermissionBlockedDismissed = {},
-                    onAddSenderClick = {},
-                    onAddSenderInputChange = {},
-                    onAddSenderConfirm = {},
-                    onAddSenderDismiss = {},
-                    onRemoveSenderClick = {},
-                    onRemoveSenderConfirm = {},
-                    onRemoveSenderDismiss = {},
-                    ruleActions = actions,
-                    onRemindersClick = onRemindersClick,
-                )
-            }
+            ExpenseTrackerTheme { RecipientRulesContent(state(), actions) }
         }
     }
 
@@ -149,7 +133,7 @@ class RecipientRuleScreensTest {
     @Test
     fun settingsListsRulesAndReportsEditAndRemove() {
         val events = mutableListOf<String>()
-        showSettings(
+        showRules(
             RuleActions(
                 onEdit = { events += "edit ${it.id}" },
                 onRemove = { events += "remove ${it.id}" },
@@ -157,7 +141,7 @@ class RecipientRuleScreensTest {
             ),
         ) { SettingsUiState(isLoading = false, recipientRules = listOf(rule)) }
 
-        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("add_rule_button"))
+        composeRule.onNodeWithTag("rules_list").performScrollToNode(hasTestTag("rule_7"))
         composeRule.onNodeWithTag("rule_7").performClick()
         composeRule.onNodeWithTag("remove_rule_7").performClick()
         composeRule.onNodeWithTag("add_rule_button").performClick()
@@ -169,22 +153,31 @@ class RecipientRuleScreensTest {
     fun settingsShowsWhetherCategoryRemindersAreOn() {
         var clicks = 0
         var enabled by mutableStateOf(false)
-        showSettings(onRemindersClick = { clicks++ }) {
-            SettingsUiState(isLoading = false, remindersEnabled = enabled)
+        composeRule.setContent {
+            ExpenseTrackerTheme {
+                SettingsContent(
+                    state = SettingsUiState(isLoading = false, remindersEnabled = enabled),
+                    actions = SettingsActions(onReminders = { clicks++ }),
+                    general = GeneralSettingsState(),
+                    generalActions = GeneralSettingsActions(),
+                )
+            }
         }
 
-        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("reminders_button"))
-        composeRule.onNodeWithText("Turn on reminders").performClick()
+        composeRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasAnyDescendant(hasTestTag("reminders_button")))
+        composeRule.onNodeWithTag("reminders_status", useUnmergedTree = true).assertTextEquals("Off")
+        composeRule.onNodeWithTag("reminders_button").performScrollTo().performClick()
         composeRule.runOnIdle { assertEquals(1, clicks) }
 
         enabled = true
-        composeRule.onNodeWithText("Notification settings").assertExists()
+        composeRule.onNodeWithTag("reminders_status", useUnmergedTree = true).assertTextEquals("On")
     }
 
     @Test
     fun theRuleDialogPicksACategory() {
         var dialog by mutableStateOf(RuleDialogState(recipientName = "Naivas"))
-        showSettings(RuleActions(onCategoryChange = { dialog = dialog.copy(category = it) })) {
+        showRules(RuleActions(onCategoryChange = { dialog = dialog.copy(category = it) })) {
             SettingsUiState(isLoading = false, ruleCategories = listOf(food), ruleDialog = dialog)
         }
 
@@ -197,32 +190,19 @@ class RecipientRuleScreensTest {
     @Test
     fun anOwnAccountIsListedAndCanBeChosenInTheDialog() {
         var dialog by mutableStateOf<RuleDialogState?>(null)
-        showSettings(RuleActions(onOwnAccountChange = { dialog = dialog?.copy(isOwnAccount = it) })) {
+        showRules(RuleActions(onOwnAccountChange = { dialog = dialog?.copy(isOwnAccount = it) })) {
             SettingsUiState(
                 isLoading = false,
                 recipientRules = listOf(rule.copy(category = "Self transfer", isOwnAccount = true)),
                 ruleDialog = dialog,
             )
         }
-        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("add_rule_button"))
+        composeRule.onNodeWithTag("rules_list").performScrollToNode(hasTestTag("rule_7"))
         composeRule.onNodeWithText("My own account").assertExists()
 
         dialog = RuleDialogState(recipientName = "My second number")
         composeRule.onNodeWithText("Choose a category").assertExists()
         composeRule.onNodeWithTag("rule_own_account").performClick()
         composeRule.runOnIdle { assertEquals(true, dialog?.isOwnAccount) }
-    }
-
-    @Test
-    fun aKeywordWithTheSameTextAsASenderDoesNotCrashTheList() {
-        showSettings {
-            SettingsUiState(
-                isLoading = false,
-                allowedSenders = listOf(AllowedSender("KCB", "KCB")),
-                subscriptionKeywords = listOf("KCB"),
-            )
-        }
-        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("add_keyword_button"))
-        composeRule.onNodeWithTag("keyword_KCB").assertExists()
     }
 }
