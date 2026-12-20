@@ -2,6 +2,7 @@ package com.xyrospace.expensetracker.sms
 
 import com.xyrospace.expensetracker.BuildConfig
 import com.xyrospace.expensetracker.data.categorization.MerchantCategoryResolver
+import com.xyrospace.expensetracker.data.categorization.MerchantKeywords
 import com.xyrospace.expensetracker.data.local.CategoryDao
 import com.xyrospace.expensetracker.data.local.MpesaReviewRecordDao
 import com.xyrospace.expensetracker.data.local.MpesaReviewRecordEntity
@@ -24,6 +25,7 @@ import com.xyrospace.expensetracker.data.model.MessageTypes
 import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.model.TransactionSource
 import com.xyrospace.expensetracker.data.model.TransactionType
+import com.xyrospace.expensetracker.notifications.CategoryPrompt
 import com.xyrospace.expensetracker.parser.bank.BankParseResult
 import com.xyrospace.expensetracker.parser.bank.BankSmsParser
 import com.xyrospace.expensetracker.parser.bank.BankTransactionDraft
@@ -71,6 +73,7 @@ class FinancialSmsProcessor @Inject constructor(
     private val pendingReferenceDao: PendingReferenceDao,
     private val merchantCategoryResolver: MerchantCategoryResolver,
     private val transactionRunner: TransactionRunner,
+    private val categoryPrompt: CategoryPrompt,
 ) : SmsMessageHandler {
 
     override suspend fun onEligibleMessage(message: EligibleSmsMessage) {
@@ -79,6 +82,19 @@ class FinancialSmsProcessor @Inject constructor(
             ZiidiSmsParser.ZIDII_SENDER_ID -> processZiidi(message)
             else -> processBank(message)
         }
+    }
+
+    /**
+     * Runs [persist] atomically, then asks for a category when the transaction it added has none.
+     *
+     * [persist] returns the id of a new row, or null when nothing was added, so a redelivered
+     * message never asks again. Asking happens after the commit: a question must never point at a
+     * transaction that was rolled back.
+     */
+    private suspend fun store(persist: suspend () -> Long?) {
+        val id = transactionRunner.run(persist) ?: return
+        val added = transactionDao.getById(id) ?: return
+        if (added.category == UNCATEGORIZED && !added.isReversed) categoryPrompt.ask(added)
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -98,7 +114,7 @@ class FinancialSmsProcessor @Inject constructor(
             is MpesaParseResult.Transaction -> {
                 if (BuildConfig.DEBUG) SmsDiagnostics.log("Parsed transaction successfully")
                 // The row, its references and any pending reconciliation land together.
-                transactionRunner.run { persistDraft(result.draft, TransactionSource.MPESA) }
+                store { persistDraft(result.draft, TransactionSource.MPESA) }
             }
             is MpesaParseResult.Reversal -> {
                 if (BuildConfig.DEBUG) SmsDiagnostics.log("Parsed reversal notice")
@@ -106,7 +122,7 @@ class FinancialSmsProcessor @Inject constructor(
             }
             is MpesaParseResult.UnrecognizedFinancial -> {
                 if (BuildConfig.DEBUG) SmsDiagnostics.log("Unrecognized message")
-                transactionRunner.run { handleUnrecognized(result) }
+                store { handleUnrecognized(result) }
             }
             MpesaParseResult.NonFinancial -> {
                 if (BuildConfig.DEBUG) SmsDiagnostics.log("Non-financial notice ignored")
@@ -132,7 +148,7 @@ class FinancialSmsProcessor @Inject constructor(
         when (result) {
             is BankParseResult.Transaction -> {
                 if (BuildConfig.DEBUG) SmsDiagnostics.log("Parsed bank transaction")
-                transactionRunner.run {
+                store {
                     persistBankDraft(result.draft, TransactionSource.BANK, ReferenceTypes.BANK)
                 }
             }
@@ -224,7 +240,7 @@ class FinancialSmsProcessor @Inject constructor(
         draft: BankTransactionDraft,
         source: TransactionSource,
         providerReferenceType: String,
-    ) {
+    ): Long? {
         val category = resolveBankCategory(draft)
         val needsReview = draft.needsReview || category.needsReview
         val entity = TransactionEntity(
@@ -249,7 +265,7 @@ class FinancialSmsProcessor @Inject constructor(
             val existingId = referenceDao.findTransactionId(ReferenceTypes.BANK, formatReference(bankReference))
             if (existingId != null) {
                 if (BuildConfig.DEBUG) SmsDiagnostics.log("Duplicate bank reference; existing record kept")
-                return
+                return null
             }
         }
 
@@ -269,7 +285,7 @@ class FinancialSmsProcessor @Inject constructor(
                 )
             }
             if (BuildConfig.DEBUG) SmsDiagnostics.log("Duplicate detected; existing record left unchanged")
-            return
+            return null
         }
 
         // 3. A provider reference that already points at a transaction: the same event was reported
@@ -290,7 +306,7 @@ class FinancialSmsProcessor @Inject constructor(
                 } else if (BuildConfig.DEBUG) {
                     SmsDiagnostics.log("Duplicate detected across providers; existing record kept")
                 }
-                return
+                return null
             }
         }
 
@@ -305,7 +321,7 @@ class FinancialSmsProcessor @Inject constructor(
             ) != null
         ) {
             if (BuildConfig.DEBUG) SmsDiagnostics.log("Duplicate card notice; existing record kept")
-            return
+            return null
         }
 
         val id = try {
@@ -327,7 +343,7 @@ class FinancialSmsProcessor @Inject constructor(
                     },
                 )
             }
-            if (raced) return
+            if (raced) return null
             throw error
         }
         if (BuildConfig.DEBUG) SmsDiagnostics.log("Database insertion successful")
@@ -365,6 +381,7 @@ class FinancialSmsProcessor @Inject constructor(
         }
 
         resolveOpenReviewRecords(draft.transactionCode, id)
+        return id
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -381,7 +398,7 @@ class FinancialSmsProcessor @Inject constructor(
         when (result) {
             is ZiidiParseResult.Transaction -> {
                 if (BuildConfig.DEBUG) SmsDiagnostics.log("Parsed Ziidi confirmation")
-                transactionRunner.run {
+                store {
                     persistBankDraft(result.draft, TransactionSource.ZIIDI, ReferenceTypes.ZIIDI)
                 }
             }
@@ -395,7 +412,7 @@ class FinancialSmsProcessor @Inject constructor(
     // M-Pesa transactions
     // ---------------------------------------------------------------------------------------------
 
-    private suspend fun persistDraft(draft: MpesaTransactionDraft, source: TransactionSource) {
+    private suspend fun persistDraft(draft: MpesaTransactionDraft, source: TransactionSource): Long? {
         val category = resolveCategory(draft)
         val entity = TransactionEntity(
             amount = draft.amountCents,
@@ -432,7 +449,7 @@ class FinancialSmsProcessor @Inject constructor(
             }
             reconcilePendingReversal(code)
             reconcilePendingReferences(code, existing.id)
-            return
+            return null
         }
 
         // A transaction imported before message types existed (migrated from schema v1/v2) owns
@@ -444,7 +461,7 @@ class FinancialSmsProcessor @Inject constructor(
                 SmsDiagnostics.log("Duplicate detected; pre-existing record left unchanged")
             }
             reconcilePendingReversal(code)
-            return
+            return null
         }
 
         val id = try {
@@ -464,7 +481,7 @@ class FinancialSmsProcessor @Inject constructor(
             }
             if (raced) {
                 reconcilePendingReversal(code)
-                return
+                return null
             }
             throw error
         }
@@ -474,6 +491,7 @@ class FinancialSmsProcessor @Inject constructor(
         reconcilePendingReversal(code, insertedId = id)
         reconcilePendingReferences(code, id)
         resolveOpenReviewRecords(code, id)
+        return id
     }
 
     /**
@@ -533,7 +551,7 @@ class FinancialSmsProcessor @Inject constructor(
 
     /**
      * Categorisation priority for M-Pesa records: type-specific rules first, then the user's
-     * recipient rules, then `Uncategorized`.
+     * recipient rules, then built-in merchant keywords, then `Uncategorized`.
      */
     private suspend fun resolveCategory(draft: MpesaTransactionDraft): String {
         val typeRule = when (draft.messageType) {
@@ -558,10 +576,15 @@ class FinancialSmsProcessor @Inject constructor(
             if (service.equals(AIRTIME_SERVICE, ignoreCase = true)) return existingCategory(AIRTIME_CATEGORY)
             // A rule for this exact account is more specific than one for the whole service.
             val rule = recipientRuleDao.findMatching(recipient) ?: recipientRuleDao.findMatching(service)
-            return rule?.let { existingCategory(it.category) } ?: UNCATEGORIZED
+            // Only the service name is compared with keywords: the account is free text.
+            return existingCategory(
+                rule?.category ?: MerchantKeywords.categoryFor(draft.messageType, service) ?: UNCATEGORIZED,
+            )
         }
-        recipientRuleDao.findMatching(recipient)?.let { return existingCategory(it.category) }
-        return UNCATEGORIZED
+        val rule = recipientRuleDao.findMatching(recipient)
+        return existingCategory(
+            rule?.category ?: MerchantKeywords.categoryFor(draft.messageType, recipient) ?: UNCATEGORIZED,
+        )
     }
 
     /** Bank payments use the mandatory merchant priority order, including recurrence detection. */
@@ -657,7 +680,7 @@ class FinancialSmsProcessor @Inject constructor(
     // Unrecognized financial notices
     // ---------------------------------------------------------------------------------------------
 
-    private suspend fun handleUnrecognized(result: MpesaParseResult.UnrecognizedFinancial) {
+    private suspend fun handleUnrecognized(result: MpesaParseResult.UnrecognizedFinancial): Long? {
         val code = result.transactionCode
         val type = result.type
         val amount = result.amountCents
@@ -665,7 +688,7 @@ class FinancialSmsProcessor @Inject constructor(
         if (code != null && type != null && amount != null) {
             // Direction and amount are both explicit, so this is a normal record that simply did
             // not match a supported template. Book it flagged for review, with no message text.
-            persistDraft(
+            return persistDraft(
                 MpesaTransactionDraft(
                     messageType = MessageTypes.UNRECOGNIZED,
                     type = type,
@@ -677,7 +700,6 @@ class FinancialSmsProcessor @Inject constructor(
                 ),
                 TransactionSource.MPESA,
             )
-            return
         }
 
         // Otherwise keep only what is safe. Without a stable code no transaction is created, so
@@ -689,6 +711,7 @@ class FinancialSmsProcessor @Inject constructor(
             reason = ReviewReason.UNRECOGNIZED_FINANCIAL,
             source = TransactionSource.MPESA,
         )
+        return null
     }
 
     private suspend fun recordReview(

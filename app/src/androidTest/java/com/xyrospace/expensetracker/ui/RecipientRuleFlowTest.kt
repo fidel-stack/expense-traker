@@ -20,6 +20,8 @@ import com.xyrospace.expensetracker.data.preferences.SubscriptionKeywordReposito
 import com.xyrospace.expensetracker.data.repository.CategoryRepository
 import com.xyrospace.expensetracker.data.repository.RecipientRuleRepository
 import com.xyrospace.expensetracker.data.repository.TransactionRepository
+import com.xyrospace.expensetracker.notifications.CategoryNotifier
+import com.xyrospace.expensetracker.notifications.CategoryPrompt
 import com.xyrospace.expensetracker.sms.SmsPermissionManager
 import com.xyrospace.expensetracker.ui.settings.SettingsUiState
 import com.xyrospace.expensetracker.ui.settings.SettingsViewModel
@@ -50,6 +52,14 @@ class RecipientRuleFlowTest {
     private val preferencesFile = File.createTempFile("rule-flow", ".preferences_pb", context.cacheDir)
     private lateinit var database: ExpenseTrackerDatabase
     private lateinit var ruleDao: RecipientRuleDao
+    private val dismissed = mutableListOf<Long>()
+    private val prompt = object : CategoryPrompt {
+        override fun ask(transaction: TransactionEntity) = Unit
+
+        override fun dismiss(transactionId: Long) {
+            dismissed += transactionId
+        }
+    }
 
     @Before
     fun setUp() {
@@ -89,6 +99,7 @@ class RecipientRuleFlowTest {
             CategoryRepository(database.categoryDao()),
             RecipientRuleRepository(ruleDao),
             RoomTransactionRunner(database),
+            prompt,
             SavedStateHandle(mapOf(AddTransactionViewModel.TRANSACTION_ID_ARG to id)),
         )
         viewModel.await { it.existing != null && it.categories.isNotEmpty() }
@@ -102,13 +113,16 @@ class RecipientRuleFlowTest {
         withTimeout(5_000) { uiState.first(condition) }
 
     @Test
-    fun editingWithAlwaysUseSavesTheTransactionAndItsRule() = runBlocking {
+    fun applyingToAllPaymentsSavesTheTransactionAndItsRule() = runBlocking {
         val id = insertCardPayment()
         val editor = editor(id)
         editor.onCategoryChange("Subscriptions")
         editor.onRecipientChange("My cloud")
-        editor.onRememberCategoryChange(true)
         editor.save()
+        editor.await { it.isAskingAboutRule && !it.isSaving }
+        // Nothing is stored before the question is answered.
+        assertEquals("Uncategorized", database.transactionDao().getById(id)!!.category)
+        editor.onRuleAnswer(applyToAll = true)
         editor.await { it.isSaved }
 
         val stored = database.transactionDao().getById(id)!!
@@ -123,13 +137,51 @@ class RecipientRuleFlowTest {
     }
 
     @Test
-    fun editingWithoutAlwaysUseSavesNoRule() = runBlocking {
-        val editor = editor(insertCardPayment())
+    fun applyingToOnlyThisPaymentSavesNoRule() = runBlocking {
+        val id = insertCardPayment()
+        val editor = editor(id)
         editor.onCategoryChange("Food")
         editor.save()
+        editor.await { it.isAskingAboutRule }
+        editor.onRuleAnswer(applyToAll = false)
         editor.await { it.isSaved }
 
+        assertEquals("Food", database.transactionDao().getById(id)!!.category)
+        assertEquals(listOf(id), dismissed)
         assertTrue(ruleDao.getAll().isEmpty())
+    }
+
+    @Test
+    fun dismissingTheQuestionSavesNothing() = runBlocking {
+        val id = insertCardPayment()
+        val editor = editor(id)
+        editor.onCategoryChange("Food")
+        editor.save()
+        editor.await { it.isAskingAboutRule }
+        editor.dismissRuleQuestion()
+
+        assertTrue(dismissed.isEmpty())
+        assertFalse(editor.uiState.value.isSaved)
+        assertFalse(editor.uiState.value.isSaving)
+        assertEquals("Uncategorized", database.transactionDao().getById(id)!!.category)
+        assertTrue(ruleDao.getAll().isEmpty())
+    }
+
+    @Test
+    fun theQuestionIsSkippedWhenItWouldChangeNothing() = runBlocking {
+        // The category was not changed.
+        val unchanged = editor(insertCardPayment())
+        unchanged.onNoteChange("Team plan")
+        unchanged.save()
+        assertFalse(unchanged.await { it.isSaved || it.isAskingAboutRule }.isAskingAboutRule)
+
+        // A rule already says the same.
+        ruleDao.insert(RecipientRuleEntity.create(recipientName = "Example Cloud", category = "Food"))
+        val covered = editor(insertCardPayment())
+        covered.onCategoryChange("Food")
+        covered.save()
+        assertFalse(covered.await { it.isSaved || it.isAskingAboutRule }.isAskingAboutRule)
+        assertEquals(1, ruleDao.getAll().size)
     }
 
     @Test
@@ -137,12 +189,13 @@ class RecipientRuleFlowTest {
         val id = insertCardPayment()
         val editor = editor(id)
         editor.onCategoryChange("Food")
-        editor.onRememberCategoryChange(true)
         database.openHelper.writableDatabase.execSQL(
             "CREATE TRIGGER refuse_rules BEFORE INSERT ON recipient_rules " +
                 "BEGIN SELECT RAISE(ABORT, 'refused'); END",
         )
         editor.save()
+        editor.await { it.isAskingAboutRule }
+        editor.onRuleAnswer(applyToAll = true)
         val failed = editor.await { it.errorMessage != null }
 
         assertFalse(failed.isSaved)
@@ -159,6 +212,7 @@ class RecipientRuleFlowTest {
             SubscriptionKeywordRepository(dataStore),
             RecipientRuleRepository(ruleDao),
             CategoryRepository(database.categoryDao()),
+            CategoryNotifier(context),
         )
         val ready = settings.await { it.ruleCategories.isNotEmpty() }
         assertFalse(ready.ruleCategories.any { it.name == "Uncategorized" })

@@ -3,14 +3,11 @@ package com.xyrospace.expensetracker.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.xyrospace.expensetracker.data.local.CategoryEntity
@@ -41,7 +38,11 @@ class RecipientRuleScreensTest {
     private val rule =
         RecipientRuleEntity.create(id = 7, recipientName = "Naivas", category = "Food")
 
-    private fun showSettings(actions: RuleActions = RuleActions(), state: () -> SettingsUiState) {
+    private fun showSettings(
+        actions: RuleActions = RuleActions(),
+        onRemindersClick: () -> Unit = {},
+        state: () -> SettingsUiState,
+    ) {
         composeRule.setContent {
             ExpenseTrackerTheme {
                 SettingsContent(
@@ -59,13 +60,15 @@ class RecipientRuleScreensTest {
                     onRemoveSenderConfirm = {},
                     onRemoveSenderDismiss = {},
                     ruleActions = actions,
+                    onRemindersClick = onRemindersClick,
                 )
             }
         }
     }
 
     @Test
-    fun editingAnImportedPaymentOffersToAlwaysUseTheCategory() {
+    fun changingACategoryAsksWhetherToApplyItToTheRecipient() {
+        val answers = mutableListOf<Boolean>()
         var form by mutableStateOf(
             TransactionFormState(
                 transactionId = 1,
@@ -97,16 +100,18 @@ class RecipientRuleScreensTest {
                     onNoteChange = {},
                     onSave = {},
                     onRetryLoad = {},
-                    onRememberCategoryChange = { form = form.copy(rememberCategory = it) },
+                    onRuleAnswer = { answers += it },
                 )
             }
         }
-        composeRule.onNodeWithTag("form_remember_category").assertDoesNotExist()
+        composeRule.onNodeWithTag("rule_question").assertDoesNotExist()
 
-        form = form.copy(category = "Food")
-        composeRule.onNodeWithText("Always use Food for Naivas", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("form_remember_category").performScrollTo().assertIsOff().performClick()
-        composeRule.onNodeWithTag("form_remember_category").assertIsOn()
+        form = form.copy(category = "Food", isAskingAboutRule = true)
+        composeRule.onNodeWithText("Apply to all payments to this recipient?").assertExists()
+        composeRule.onNodeWithTag("rule_question_no").performClick()
+        composeRule.onNodeWithTag("rule_question_yes").performClick()
+
+        composeRule.runOnIdle { assertEquals(listOf(false, true), answers) }
     }
 
     @Test
@@ -126,6 +131,22 @@ class RecipientRuleScreensTest {
         composeRule.onNodeWithTag("add_rule_button").performClick()
 
         composeRule.runOnIdle { assertEquals(listOf("edit 7", "remove 7", "add"), events) }
+    }
+
+    @Test
+    fun settingsShowsWhetherCategoryRemindersAreOn() {
+        var clicks = 0
+        var enabled by mutableStateOf(false)
+        showSettings(onRemindersClick = { clicks++ }) {
+            SettingsUiState(isLoading = false, remindersEnabled = enabled)
+        }
+
+        composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("reminders_button"))
+        composeRule.onNodeWithText("Turn on reminders").performClick()
+        composeRule.runOnIdle { assertEquals(1, clicks) }
+
+        enabled = true
+        composeRule.onNodeWithText("Notification settings").assertExists()
     }
 
     @Test

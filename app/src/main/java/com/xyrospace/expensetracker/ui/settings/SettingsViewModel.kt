@@ -14,6 +14,7 @@ import com.xyrospace.expensetracker.data.preferences.SubscriptionKeywordResult
 import com.xyrospace.expensetracker.data.repository.CategoryRepository
 import com.xyrospace.expensetracker.data.repository.RecipientRuleRepository
 import com.xyrospace.expensetracker.data.repository.RecipientRuleResult
+import com.xyrospace.expensetracker.notifications.CategoryNotifier
 import com.xyrospace.expensetracker.sms.AllowedSender
 import com.xyrospace.expensetracker.sms.SmsPermissionManager
 import com.xyrospace.expensetracker.sms.SmsPermissionStatus
@@ -69,6 +70,8 @@ data class SettingsUiState(
     val ruleCategories: List<CategoryEntity> = emptyList(),
     val ruleDialog: RuleDialogState? = null,
     val rulePendingRemoval: RecipientRuleEntity? = null,
+    /** Whether Android lets the app ask for a category with a notification. */
+    val remindersEnabled: Boolean = false,
     val errorMessage: String? = null,
 ) {
     /**
@@ -99,6 +102,7 @@ class SettingsViewModel @Inject constructor(
     private val subscriptionKeywords: SubscriptionKeywordRepository,
     private val recipientRules: RecipientRuleRepository,
     categoryRepository: CategoryRepository,
+    private val categoryNotifier: CategoryNotifier,
 ) : ViewModel() {
 
     private data class DialogState(
@@ -119,12 +123,13 @@ class SettingsViewModel @Inject constructor(
     )
 
     private val permissionStatus = MutableStateFlow(SmsPermissionStatus.NOT_GRANTED)
+    private val remindersEnabled = MutableStateFlow(categoryNotifier.isEnabled())
     private val dialogs = MutableStateFlow(DialogState())
     private val errorMessage = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<SettingsUiState> = combine(
         preferencesRepository.state,
-        permissionStatus,
+        combine(permissionStatus, remindersEnabled, ::Pair),
         combine(
             subscriptionKeywords.keywords,
             recipientRules.observeAll(),
@@ -133,7 +138,7 @@ class SettingsViewModel @Inject constructor(
         ),
         dialogs,
         errorMessage,
-    ) { preferences, status, categorization, dialog, error ->
+    ) { preferences, (status, reminders), categorization, dialog, error ->
         SettingsUiState(
             isLoading = false,
             monitoringPreferenceEnabled = preferences.monitoringEnabled,
@@ -152,6 +157,7 @@ class SettingsViewModel @Inject constructor(
                 .filterNot { it.name == MerchantCategoryResolver.UNCATEGORIZED },
             ruleDialog = dialog.rule,
             rulePendingRemoval = dialog.pendingRuleRemoval,
+            remindersEnabled = reminders,
             errorMessage = error,
         )
     }.catch { error ->
@@ -180,6 +186,15 @@ class SettingsViewModel @Inject constructor(
             permissionStatus.value = permissionManager.status(activity, requestAttempted)
         }
     }
+
+    /** Android owns this setting, so it is re-read whenever the user could have changed it. */
+    fun refreshReminders() {
+        remindersEnabled.value = categoryNotifier.isEnabled()
+    }
+
+    fun needsNotificationPermission(): Boolean = categoryNotifier.needsPermission()
+
+    fun notificationSettingsIntent(): Intent = categoryNotifier.settingsIntent()
 
     fun onMonitoringToggled(requested: Boolean) {
         if (!requested) {

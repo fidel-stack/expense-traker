@@ -69,8 +69,8 @@ data class TransactionFormState(
     val recipient: String = "",
     val date: LocalDate = LocalDate.now(),
     val note: String = "",
-    /** Also save the chosen category as the rule for this recipient's future messages. */
-    val rememberCategory: Boolean = false,
+    /** Waiting for the user to say whether the new category applies to this recipient from now on. */
+    val isAskingAboutRule: Boolean = false,
     val categories: List<CategoryEntity> = emptyList(),
     val errors: TransactionFormErrors = TransactionFormErrors(),
     val isLoading: Boolean = false,
@@ -92,6 +92,9 @@ data class TransactionFormState(
     val ruleRecipient: String?
         get() = existing?.let(::ruleRecipientFor)
             ?.takeUnless { category.isBlank() || category.equals(UNCATEGORIZED_CATEGORY, ignoreCase = true) }
+
+    val isCategoryChanged: Boolean
+        get() = existing != null && !category.equals(existing.category, ignoreCase = true)
 
     val sourceLabel: String
         get() = transactionSourceLabel(existing?.source ?: TransactionSource.MANUAL)

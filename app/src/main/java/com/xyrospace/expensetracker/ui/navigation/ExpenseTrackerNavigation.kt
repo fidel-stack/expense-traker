@@ -25,6 +25,7 @@ import com.xyrospace.expensetracker.ui.transactions.TransactionDetailScreen
 import com.xyrospace.expensetracker.ui.transactions.TransactionFormScreen
 import com.xyrospace.expensetracker.ui.transactions.TransactionHistoryScreen
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,7 +72,10 @@ private val destinations = listOf(
 )
 
 @Composable
-fun ExpenseTrackerApp() {
+fun ExpenseTrackerApp(
+    transactionToOpen: Long? = null,
+    onTransactionOpened: () -> Unit = {},
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
@@ -172,6 +176,13 @@ fun ExpenseTrackerApp() {
             }
             composable(Routes.SETTINGS) {
                 SettingsScreen()
+            }
+        }
+        // Below NavHost on purpose: the graph must exist before anything can be opened.
+        LaunchedEffect(transactionToOpen) {
+            if (transactionToOpen != null) {
+                navController.navigate(Routes.transactionEdit(transactionToOpen))
+                onTransactionOpened()
             }
         }
     }

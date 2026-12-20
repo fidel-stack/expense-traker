@@ -21,8 +21,9 @@ data class MerchantCategory(val name: String, val needsReview: Boolean)
  *
  *  1. a saved recipient rule — the user's own decision always wins;
  *  2. a configured subscription keyword;
- *  3. recurrence detection against the same merchant's earlier payments of the same kind;
- *  4. `Uncategorized`, flagged for review.
+ *  3. a built-in merchant keyword;
+ *  4. recurrence detection against the same merchant's earlier payments of the same kind;
+ *  5. `Uncategorized`, flagged for review.
  *
  * Recurrence is only a heuristic, so it always requires review. Detection compares the normalized
  * merchant identity, the original currency and the original amount — never converted totals — and
@@ -57,12 +58,18 @@ class MerchantCategoryResolver @Inject constructor(
             return categorized(SUBSCRIPTIONS, needsReview = false)
         }
 
-        // 3. Recurrence heuristic over the same merchant's earlier, still-active payments.
+        // 3. Built-in merchant keyword. It comes before recurrence so a monthly electricity bill
+        // stays a bill.
+        MerchantKeywords.categoryFor(messageType, merchantKey)?.let { category ->
+            return categorized(category, needsReview = false)
+        }
+
+        // 4. Recurrence heuristic over the same merchant's earlier, still-active payments.
         if (isRecurring(merchantKey, amountCents, currency, occurredAtMillis, messageType)) {
             return categorized(SUBSCRIPTIONS, needsReview = true)
         }
 
-        // 4. Fallback.
+        // 5. Fallback.
         return MerchantCategory(UNCATEGORIZED, needsReview = true)
     }
 

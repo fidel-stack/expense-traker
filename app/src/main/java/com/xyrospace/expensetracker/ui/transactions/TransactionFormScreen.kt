@@ -14,15 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -33,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -43,12 +43,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.xyrospace.expensetracker.data.model.MessageTypes
 import com.xyrospace.expensetracker.data.model.TransactionType
 import com.xyrospace.expensetracker.ui.components.CategoryAvatar
 import java.time.format.DateTimeFormatter
@@ -78,7 +78,8 @@ fun TransactionFormScreen(
         onAmountChange = viewModel::onAmountChange,
         onTypeChange = viewModel::onTypeChange,
         onCategoryChange = viewModel::onCategoryChange,
-        onRememberCategoryChange = viewModel::onRememberCategoryChange,
+        onRuleAnswer = viewModel::onRuleAnswer,
+        onRuleQuestionDismiss = viewModel::dismissRuleQuestion,
         onRecipientChange = viewModel::onRecipientChange,
         onDateChange = viewModel::onDateChange,
         onNoteChange = viewModel::onNoteChange,
@@ -101,7 +102,8 @@ fun TransactionFormContent(
     onSave: () -> Unit,
     onRetryLoad: () -> Unit,
     modifier: Modifier = Modifier,
-    onRememberCategoryChange: (Boolean) -> Unit = {},
+    onRuleAnswer: (Boolean) -> Unit = {},
+    onRuleQuestionDismiss: () -> Unit = {},
 ) {
     var showCategoryMenu by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -238,35 +240,6 @@ fun TransactionFormContent(
                     }
                 }
 
-                state.ruleRecipient?.let { recipient ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .toggleable(
-                                value = state.rememberCategory,
-                                enabled = !state.isSaving,
-                                role = Role.Checkbox,
-                                onValueChange = onRememberCategoryChange,
-                            )
-                            .testTag("form_remember_category"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = state.rememberCategory,
-                            onCheckedChange = null,
-                            modifier = Modifier.padding(12.dp),
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text("Always use ${state.category} for $recipient")
-                            Text(
-                                text = "Applies to new messages. You can change it in Settings.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-
                 OutlinedTextField(
                     value = state.recipient,
                     onValueChange = onRecipientChange,
@@ -351,6 +324,17 @@ fun TransactionFormContent(
         }
     }
 
+    val ruleRecipient = state.ruleRecipient
+    if (state.isAskingAboutRule && ruleRecipient != null) {
+        RuleQuestionDialog(
+            recipient = ruleRecipient,
+            category = state.category,
+            isIncoming = state.existing?.messageType == MessageTypes.MONEY_RECEIVED,
+            onAnswer = onRuleAnswer,
+            onDismiss = onRuleQuestionDismiss,
+        )
+    }
+
     if (showDatePicker) {
         LocalDatePickerDialog(
             initialDate = state.date,
@@ -361,6 +345,47 @@ fun TransactionFormContent(
             },
         )
     }
+}
+
+@Composable
+private fun RuleQuestionDialog(
+    recipient: String,
+    category: String,
+    isIncoming: Boolean,
+    onAnswer: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("rule_question"),
+        title = {
+            Text(
+                if (isIncoming) {
+                    "Apply to all money from this sender?"
+                } else {
+                    "Apply to all payments to this recipient?"
+                },
+            )
+        },
+        text = {
+            Text(
+                "From now on, new transactions with $recipient will be filed under $category. " +
+                    "Earlier ones stay as they are. You can change this in Settings.",
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onAnswer(true) },
+                modifier = Modifier.testTag("rule_question_yes"),
+            ) { Text("Yes, apply to all") }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = { onAnswer(false) },
+                modifier = Modifier.testTag("rule_question_no"),
+            ) { Text("Only this one") }
+        },
+    )
 }
 
 @Composable
