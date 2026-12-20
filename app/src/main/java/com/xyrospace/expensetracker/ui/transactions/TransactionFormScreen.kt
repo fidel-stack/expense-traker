@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -41,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -75,6 +78,7 @@ fun TransactionFormScreen(
         onAmountChange = viewModel::onAmountChange,
         onTypeChange = viewModel::onTypeChange,
         onCategoryChange = viewModel::onCategoryChange,
+        onRememberCategoryChange = viewModel::onRememberCategoryChange,
         onRecipientChange = viewModel::onRecipientChange,
         onDateChange = viewModel::onDateChange,
         onNoteChange = viewModel::onNoteChange,
@@ -97,6 +101,7 @@ fun TransactionFormContent(
     onSave: () -> Unit,
     onRetryLoad: () -> Unit,
     modifier: Modifier = Modifier,
+    onRememberCategoryChange: (Boolean) -> Unit = {},
 ) {
     var showCategoryMenu by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -230,6 +235,35 @@ fun TransactionFormContent(
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.padding(start = 16.dp, top = 4.dp),
                         )
+                    }
+                }
+
+                state.ruleRecipient?.let { recipient ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = state.rememberCategory,
+                                enabled = !state.isSaving,
+                                role = Role.Checkbox,
+                                onValueChange = onRememberCategoryChange,
+                            )
+                            .testTag("form_remember_category"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = state.rememberCategory,
+                            onCheckedChange = null,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text("Always use ${state.category} for $recipient")
+                            Text(
+                                text = "Applies to new messages. You can change it in Settings.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
 

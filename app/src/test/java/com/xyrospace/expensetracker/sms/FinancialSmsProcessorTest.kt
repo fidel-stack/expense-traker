@@ -158,6 +158,37 @@ class FinancialSmsProcessorTest {
         assertFalse(transactionDao.rows[1].needsReview)
     }
 
+    private fun addRule(name: String, category: String) = runBlocking {
+        recipientRuleDao.insert(RecipientRuleEntity.create(recipientName = name, category = category))
+    }
+
+    @Test
+    fun anMpesaRuleIgnoresPunctuationAndCase() {
+        addRule("John-Doe 0712345678", "Food")
+        // Another person with the same name has another number, so this rule is not for them.
+        deliver(PERSON_SEND.replace("0712345678", "0712345679"))
+        assertEquals("Uncategorized", transactionDao.rows.single().category)
+
+        deliver(PERSON_SEND.replace("QGH4XYZ12A", "QGH4XYZ12B"))
+
+        assertEquals("Food", transactionDao.rows.last().category)
+    }
+
+    @Test
+    fun aRuleForOnePaybillAccountWinsOverTheRuleForTheWholeService() {
+        deliver(PAYBILL_EXAMPLE)
+        val recipient = transactionDao.rows.single().recipient!!
+        assertEquals("Uncategorized", transactionDao.rows.single().category)
+
+        addRule("Example Utility", "Cash")
+        deliver(PAYBILL_EXAMPLE.replace("RKT8LMN90C", "RKT8LMN90D"))
+        assertEquals("Cash", transactionDao.rows.last().category)
+
+        addRule(recipient, "Food")
+        deliver(PAYBILL_EXAMPLE.replace("RKT8LMN90C", "RKT8LMN90E"))
+        assertEquals("Food", transactionDao.rows.last().category)
+    }
+
     @Test
     fun paybillToASafaricomServiceIsCategorisedAsAirtime() {
         deliver(PAYBILL_SAFARICOM)
@@ -903,6 +934,10 @@ class FinancialSmsProcessorTest {
 
         private const val PAYBILL_SAFARICOM =
             "RKT8LMN90C Confirmed. Ksh2,000.00 sent to Safaricom Offers for account " +
+                "123456. On 6/10/26 at 9:30 AM."
+
+        private const val PAYBILL_EXAMPLE =
+            "RKT8LMN90C Confirmed. Ksh2,000.00 sent to Example Utility for account " +
                 "123456. On 6/10/26 at 9:30 AM."
 
         private const val FULIZA_FEE =

@@ -171,6 +171,17 @@ object MessageTypes {
     /** A Ziidi withdrawal reported by the `ZIDII` sender. */
     const val ZIIDI_WITHDRAWAL = "ziidi_withdrawal"
 
+    /** Kinds that always get their own category, so a recipient rule never applies to them. */
+    val withFixedCategory: Set<String> = setOf(
+        AIRTIME,
+        FULIZA_FEE,
+        FULIZA_REPAYMENT,
+        WITHDRAWAL,
+        BANK_TRANSFER,
+        ZIIDI_INVESTMENT,
+        ZIIDI_WITHDRAWAL,
+    )
+
     val all: Set<String> = setOf(
         PERSON_SEND,
         MERCHANT_PAYMENT,
