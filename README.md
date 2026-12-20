@@ -20,7 +20,9 @@ The current foundation includes:
 - Uncategorized/unrecognized financial notices are held for review instead of being booked with a guessed amount.
 - History review section, fee and reversal display, and one-tap correction of a bank-originated M-Pesa transfer to income.
 
-Category-management UI and reports remain placeholders. Bank-specific (non-M-Pesa) SMS formats are allowlisted but not parsed; only M-Pesa senders are processed.
+Stage 7 adds multi-source processing: M-Pesa-to-bank transfers, Co-operative Bank confirmations of those transfers, bank-to-M-Pesa payments, bank bill payments, Ziidi investments and withdrawals (M-Pesa `sent to ZIIDI` and the `ZIDII` sender), cross-source reconciliation by shared M-Pesa reference, and merchant categorisation by recipient rule, subscription keyword or recurrence.
+
+Only formats backed by a real template are recognised: the Co-operative Bank confirmation, outgoing M-Pesa and bill-payment shapes. Other banks' messages are allowlisted and, when clearly financial, held for review rather than guessed at. Category-management UI and reports remain placeholders.
 
 ## Requirements
 
@@ -52,11 +54,11 @@ Run Android instrumentation tests with an emulator or connected device:
 ./gradlew connectedDebugAndroidTest
 ```
 
-The unit suite covers the M-Pesa amount/date parsers, all ten supported message formats, fee and reversal accounting, and the SMS processor's duplicate prevention, reversal reconciliation and review handling using in-memory DAO fakes. The instrumentation suite covers transaction CRUD and integrity, category seeding, recipient rules, navigation, the 2 → 3 migration and monthly fee aggregation; it requires an Android device/emulator.
+The unit suite covers the M-Pesa amount/date parsers, the supported M-Pesa, bank and Ziidi message formats, fee and reversal accounting, subscription keyword and recurrence rules, and the SMS processor's duplicate prevention, cross-source reconciliation and review handling using in-memory DAO fakes. The instrumentation suite covers transaction CRUD and integrity, category seeding, recipient rules, navigation, the 2 → 3 and 3 → 4 migrations, cross-source reference uniqueness and monthly fee aggregation; it requires an Android device/emulator.
 
 ## Database notes
 
-The Room database is `ExpenseTrackerDatabase`, currently schema version 3. Schema snapshots are checked in under `app/schemas/`. The 1 → 2 migration preserves Stage 1 transaction fields and stores the former text ID in `legacy_id`; old custom category names are retained. Legacy duplicate references are retained as rows, with duplicate codes cleared and flagged for review. The 2 → 3 migration is additive: it adds `fee_amount_cents`, `message_type`, `status`, `reversed_at` and `reversal_reference`, replaces the code-only unique index with a unique `(transaction_code, message_type)` index, adds the `pending_reversals` and `mpesa_review_records` tables, and idempotently seeds the two Stage 6 categories. No row is rewritten and neither migration has a destructive fallback.
+The Room database is `ExpenseTrackerDatabase`, currently schema version 4. Schema snapshots are checked in under `app/schemas/`. The 1 → 2 migration preserves Stage 1 transaction fields and stores the former text ID in `legacy_id`; old custom category names are retained. Legacy duplicate references are retained as rows, with duplicate codes cleared and flagged for review. The 2 → 3 migration is additive: it adds `fee_amount_cents`, `message_type`, `status`, `reversed_at` and `reversal_reference`, replaces the code-only unique index with a unique `(transaction_code, message_type)` index, adds the `pending_reversals` and `mpesa_review_records` tables, and idempotently seeds the two Stage 6 categories. The 3 → 4 migration copies every transaction into a rebuilt table with its original `id` (SQLite cannot widen the `source` CHECK constraint in place, so `ziidi` requires the swap), adds `currency` and `merchant_key`, adds the `transaction_references` and `pending_references` tables, gives review records a `source` column with their enum text folded to the documented storage values, and idempotently seeds the three Stage 7 categories. No row is dropped, and no migration has a destructive fallback.
 
 Financial rules enforced by the schema and queries:
 
@@ -66,4 +68,6 @@ Financial rules enforced by the schema and queries:
 - M-Pesa timestamps are always interpreted in `Africa/Nairobi`, never in the device zone, so the same notice books the same instant on any device.
 - One M-Pesa code may carry several events (`person_send`, `fuliza_fee`, …) via the composite identity. A record migrated from schema v2 carries an empty `message_type` and owns its code outright, so re-importing the same notice cannot duplicate it.
 - Balances and Fuliza limits are never stored or used as amounts, and message bodies are never persisted.
+- One economic event produces one transaction. Additional provider references (a bank reference, a Ziidi confirmation) attach to the row that already exists, and a confirmation that arrives before the notification it confirms is held in `pending_references` rather than booked twice.
+- A masked account number, phone number or recipient is never stored; a bank payment with an unidentifiable recipient is booked with a safe label and flagged for review.
 

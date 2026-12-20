@@ -46,6 +46,12 @@ object DefaultCategories {
         // IGNORE, so upgrades never duplicate categories or overwrite user customisation.
         CategoryEntity(name = "Fees and charges", icon = "percent", color = "#D84315"),
         CategoryEntity(name = "Fuliza repayment", icon = "account_balance", color = "#00695C"),
+        // Stage 7: appended again so every Stage 6 row keeps its original id. `Subscriptions` is
+        // the target of the subscription-keyword and recurrence rules, so it must exist for a
+        // keyword match to be stored as a real category reference.
+        CategoryEntity(name = "Bank transfer", icon = "account_balance_wallet", color = "#0277BD"),
+        CategoryEntity(name = "Ziidi investment", icon = "savings", color = "#00897B"),
+        CategoryEntity(name = "Subscriptions", icon = "autorenew", color = "#4527A0"),
     )
 
     fun seed(database: SupportSQLiteDatabase) {

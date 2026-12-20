@@ -23,7 +23,10 @@ class Stage2ModelTest {
     @Test
     fun vocabularyHasOnlySupportedTransactionTypesAndSources() {
         assertEquals(setOf("expense", "income", "transfer"), TransactionType.entries.map { it.storageValue }.toSet())
-        assertEquals(setOf("mpesa", "bank", "manual"), TransactionSource.entries.map { it.storageValue }.toSet())
+        assertEquals(
+            setOf("mpesa", "bank", "manual", "ziidi"),
+            TransactionSource.entries.map { it.storageValue }.toSet(),
+        )
     }
 
     @Test
@@ -32,20 +35,26 @@ class Stage2ModelTest {
     }
 
     @Test
-    fun defaultCategoriesContainTheStageTwoSetPlusStageSixAdditionsWithValidMetadata() {
-        // Stage 6 appends its two categories so existing rows keep their original ids.
-        assertEquals(15, DefaultCategories.all.size)
+    fun defaultCategoriesContainTheStageTwoSetPlusStageSixAndSevenAdditionsWithValidMetadata() {
+        // Each later stage appends its categories so existing rows keep their original ids.
+        assertEquals(18, DefaultCategories.all.size)
         assertEquals(
             setOf(
                 "Food", "Transport", "Shopping", "Bills and utilities", "Airtime and data",
                 "Health", "Entertainment", "Education", "Rent", "Cash", "Family and people",
                 "Other", "Uncategorized", "Fees and charges", "Fuliza repayment",
+                "Bank transfer", "Ziidi investment", "Subscriptions",
             ),
             DefaultCategories.all.map { it.name }.toSet(),
         )
         assertEquals(
+            listOf("Bank transfer", "Ziidi investment", "Subscriptions"),
+            DefaultCategories.all.takeLast(3).map { it.name },
+        )
+        // The Stage 6 additions keep their original positions, so their ids are unchanged.
+        assertEquals(
             listOf("Fees and charges", "Fuliza repayment"),
-            DefaultCategories.all.takeLast(2).map { it.name },
+            DefaultCategories.all.slice(13..14).map { it.name },
         )
         assertTrue(DefaultCategories.all.all { it.icon.isNotBlank() && Regex("^#[0-9A-Fa-f]{6}$").matches(it.color) })
     }

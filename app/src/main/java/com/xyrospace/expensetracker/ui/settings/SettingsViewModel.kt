@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xyrospace.expensetracker.data.preferences.SmsPreferencesRepository
 import com.xyrospace.expensetracker.data.preferences.SmsSenderAddResult
+import com.xyrospace.expensetracker.data.preferences.SubscriptionKeywordRepository
+import com.xyrospace.expensetracker.data.preferences.SubscriptionKeywordResult
 import com.xyrospace.expensetracker.sms.AllowedSender
 import com.xyrospace.expensetracker.sms.SmsPermissionManager
 import com.xyrospace.expensetracker.sms.SmsPermissionStatus
@@ -29,6 +31,11 @@ data class AddSenderDialogState(
     val errorMessage: String? = null,
 )
 
+data class AddKeywordDialogState(
+    val input: String = "",
+    val errorMessage: String? = null,
+)
+
 data class SettingsUiState(
     val isLoading: Boolean = true,
     val monitoringPreferenceEnabled: Boolean = false,
@@ -39,6 +46,10 @@ data class SettingsUiState(
     val showPermissionBlockedDialog: Boolean = false,
     val addSenderDialog: AddSenderDialogState? = null,
     val senderPendingRemoval: AllowedSender? = null,
+    /** Merchant keywords that categorise a payment as `Subscriptions`. */
+    val subscriptionKeywords: List<String> = emptyList(),
+    val addKeywordDialog: AddKeywordDialogState? = null,
+    val keywordPendingRemoval: String? = null,
     val errorMessage: String? = null,
 ) {
     /**
@@ -66,6 +77,7 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     private val preferencesRepository: SmsPreferencesRepository,
     private val permissionManager: SmsPermissionManager,
+    private val subscriptionKeywords: SubscriptionKeywordRepository,
 ) : ViewModel() {
 
     private data class DialogState(
@@ -73,6 +85,8 @@ class SettingsViewModel @Inject constructor(
         val showPermissionBlocked: Boolean = false,
         val addSender: AddSenderDialogState? = null,
         val pendingRemoval: AllowedSender? = null,
+        val addKeyword: AddKeywordDialogState? = null,
+        val pendingKeywordRemoval: String? = null,
     )
 
     private val permissionStatus = MutableStateFlow(SmsPermissionStatus.NOT_GRANTED)
@@ -82,9 +96,10 @@ class SettingsViewModel @Inject constructor(
     val uiState: StateFlow<SettingsUiState> = combine(
         preferencesRepository.state,
         permissionStatus,
+        subscriptionKeywords.keywords,
         dialogs,
         errorMessage,
-    ) { preferences, status, dialog, error ->
+    ) { preferences, status, keywords, dialog, error ->
         SettingsUiState(
             isLoading = false,
             monitoringPreferenceEnabled = preferences.monitoringEnabled,
@@ -95,6 +110,9 @@ class SettingsViewModel @Inject constructor(
             showPermissionBlockedDialog = dialog.showPermissionBlocked,
             addSenderDialog = dialog.addSender,
             senderPendingRemoval = dialog.pendingRemoval,
+            subscriptionKeywords = keywords,
+            addKeywordDialog = dialog.addKeyword,
+            keywordPendingRemoval = dialog.pendingKeywordRemoval,
             errorMessage = error,
         )
     }.catch { error ->
@@ -245,6 +263,84 @@ class SettingsViewModel @Inject constructor(
             } catch (_: Exception) {
                 dialogs.update { it.copy(pendingRemoval = null) }
                 errorMessage.value = "Couldn't remove this sender. Please try again."
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Subscription keywords
+    // ---------------------------------------------------------------------------------------------
+
+    fun onAddKeywordClick() {
+        dialogs.update { it.copy(addKeyword = AddKeywordDialogState()) }
+    }
+
+    fun onAddKeywordInputChange(input: String) {
+        dialogs.update { current ->
+            val dialog = current.addKeyword ?: return@update current
+            current.copy(addKeyword = dialog.copy(input = input, errorMessage = null))
+        }
+    }
+
+    fun dismissAddKeywordDialog() {
+        dialogs.update { it.copy(addKeyword = null) }
+    }
+
+    fun confirmAddKeyword() {
+        val input = dialogs.value.addKeyword?.input ?: return
+        viewModelScope.launch {
+            try {
+                when (subscriptionKeywords.addKeyword(input)) {
+                    SubscriptionKeywordResult.Added ->
+                        dialogs.update { it.copy(addKeyword = null) }
+                    SubscriptionKeywordResult.Duplicate -> dialogs.update { current ->
+                        current.copy(
+                            addKeyword = current.addKeyword?.copy(
+                                errorMessage = "This keyword is already in the list.",
+                            ),
+                        )
+                    }
+                    SubscriptionKeywordResult.Rejected -> dialogs.update { current ->
+                        current.copy(
+                            addKeyword = current.addKeyword?.copy(
+                                errorMessage = "Enter a keyword of 1–40 letters or numbers.",
+                            ),
+                        )
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                dialogs.update { current ->
+                    current.copy(
+                        addKeyword = current.addKeyword?.copy(
+                            errorMessage = "Couldn't save this keyword. Please try again.",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun onRemoveKeywordClick(keyword: String) {
+        dialogs.update { it.copy(pendingKeywordRemoval = keyword) }
+    }
+
+    fun dismissRemoveKeywordDialog() {
+        dialogs.update { it.copy(pendingKeywordRemoval = null) }
+    }
+
+    fun confirmRemoveKeyword() {
+        val keyword = dialogs.value.pendingKeywordRemoval ?: return
+        viewModelScope.launch {
+            try {
+                subscriptionKeywords.removeKeyword(keyword)
+                dialogs.update { it.copy(pendingKeywordRemoval = null) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                dialogs.update { it.copy(pendingKeywordRemoval = null) }
+                errorMessage.value = "Couldn't remove this keyword. Please try again."
             }
         }
     }
