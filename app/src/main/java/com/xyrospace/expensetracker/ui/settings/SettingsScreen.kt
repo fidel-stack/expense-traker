@@ -200,7 +200,7 @@ fun SettingsContent(
                 item { SectionHeader("Subscription Keywords") }
                 item {
                     Text(
-                        text = "A bank payment to a merchant whose name contains one of these " +
+                        text = "A card or bank payment to a merchant whose name contains one of these " +
                             "keywords is categorised as Subscriptions. Saved recipient rules " +
                             "take priority over keywords, and changes only apply to " +
                             "transactions received afterwards.",

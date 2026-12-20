@@ -1,6 +1,7 @@
 package com.xyrospace.expensetracker.ui.transactions
 
 import com.xyrospace.expensetracker.data.local.CategoryEntity
+import com.xyrospace.expensetracker.data.model.HOME_CURRENCY
 import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.model.TransactionSource
 import com.xyrospace.expensetracker.data.model.TransactionType
@@ -73,6 +74,9 @@ data class TransactionFormState(
     val errorMessage: String? = null,
 ) {
     val isEditing: Boolean get() = transactionId != null
+
+    /** An edited record keeps its own currency; new manual entries use the home currency. */
+    val currency: String get() = existing?.currency ?: HOME_CURRENCY
 
     /** Transfers keep their transfer semantics instead of being converted to income or expense. */
     val canChangeType: Boolean

@@ -174,6 +174,7 @@ class Stage7DatabaseTest {
             source = TransactionSource.BANK,
             createdTimestamp = date,
             merchantKey = merchantKey,
+            messageType = MessageTypes.CARD_PAYMENT,
         )
         val older = dao.insert(payment(date = 1_000L))
         val newer = dao.insert(payment(date = 2_000L))
@@ -181,11 +182,38 @@ class Stage7DatabaseTest {
         assertEquals(1, dao.markReversed(reversed, reversedAt = 3_500L, reversalReference = null))
         dao.insert(payment(date = 4_000L, merchantKey = "NETFLIX"))
         dao.insert(payment(date = 5_000L).copy(type = TransactionType.TRANSFER))
+        dao.insert(payment(date = 6_000L).copy(messageType = MessageTypes.BANK_BILL_PAYMENT))
 
         assertEquals(
             listOf(newer, older),
-            dao.getActiveExpenseHistoryByMerchant("NETFLIX COM").map { it.id },
+            dao.getActiveExpenseHistoryByMerchant("NETFLIX COM", MessageTypes.CARD_PAYMENT)
+                .map { it.id },
         )
+    }
+
+    @Test
+    fun aPaymentWithoutAReferenceIsFoundByMerchantCurrencyAndTime() = runBlocking {
+        val dao = database.transactionDao()
+        val id = dao.insert(
+            TransactionEntity(
+                amount = 2_320L,
+                type = TransactionType.EXPENSE,
+                category = "Uncategorized",
+                date = 1_000L,
+                source = TransactionSource.BANK,
+                createdTimestamp = 1_000L,
+                currency = "USD",
+                merchantKey = "SHOP",
+                messageType = MessageTypes.CARD_PAYMENT,
+            ),
+        )
+        suspend fun find(merchant: String = "SHOP", currency: String = "USD", date: Long = 1_000L) =
+            dao.findByOccurrence(MessageTypes.CARD_PAYMENT, merchant, currency, date)?.id
+
+        assertEquals(id, find())
+        assertEquals(null, find(merchant = "OTHER"))
+        assertEquals(null, find(currency = "EUR"))
+        assertEquals(null, find(date = 2_000L))
     }
 
     @Test

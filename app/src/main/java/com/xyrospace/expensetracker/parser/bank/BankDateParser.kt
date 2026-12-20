@@ -7,8 +7,8 @@ import java.time.ZoneId
 import java.util.Locale
 
 /**
- * Parses the date/time shapes Kenyan banks print: `12/08/2026`, `08-12-2026`, `12:45:57` and
- * `12:27 PM`.
+ * Parses the date/time shapes Kenyan banks print: `12/08/2026`, `08-12-2026`, `26-OCT-2026`,
+ * `12:45:57` and `12:27 PM`.
  *
  * Dates are read day-first, which is the Kenyan convention and the one the supplied bank templates
  * use (`12/08/2026` is 12 August). Impossible dates such as `31/02/2026` are rejected rather than
@@ -18,6 +18,10 @@ import java.util.Locale
 object BankDateParser {
     private val SLASH_DATE = Regex("""(\d{1,2})/(\d{1,2})/(\d{4})""")
     private val DASH_DATE = Regex("""(\d{1,2})-(\d{1,2})-(\d{4})""")
+    private val NAMED_MONTH_DATE = Regex("""(\d{1,2})-([A-Za-z]{3})-(\d{4})""")
+    private val MONTHS = listOf(
+        "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+    )
     private val CLOCK_24 = Regex("""(\d{1,2}):(\d{2}):(\d{2})""")
     private val CLOCK_12 = Regex("""(\d{1,2}):(\d{2})\s*(AM|PM)""", RegexOption.IGNORE_CASE)
 
@@ -29,9 +33,14 @@ object BankDateParser {
     }
 
     fun parseDate(text: String): LocalDate? {
-        val match = SLASH_DATE.find(text) ?: DASH_DATE.find(text) ?: return null
+        val match = SLASH_DATE.find(text)
+            ?: DASH_DATE.find(text)
+            ?: NAMED_MONTH_DATE.find(text)
+            ?: return null
         val day = match.groupValues[1].toIntOrNull() ?: return null
-        val month = match.groupValues[2].toIntOrNull() ?: return null
+        val monthText = match.groupValues[2]
+        val month = monthText.toIntOrNull()
+            ?: (MONTHS.indexOf(monthText.uppercase(Locale.ROOT)) + 1)
         val year = match.groupValues[3].toIntOrNull() ?: return null
         return try {
             LocalDate.of(year, month, day)

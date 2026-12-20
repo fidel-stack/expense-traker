@@ -97,15 +97,38 @@ interface TransactionDao {
     suspend fun markReversed(id: Long, reversedAt: Long, reversalReference: String?): Int
 
     /**
-     * Earlier payments to the same normalized merchant, used by recurrence detection.
+     * Finds a payment whose notice carries no provider reference, so that a redelivered notice is
+     * recognised. The amount is left out on purpose: a user's correction must not let the same
+     * notice be booked twice.
+     */
+    @Query(
+        """SELECT * FROM transactions
+           WHERE message_type = :messageType AND merchant_key = :merchantKey
+             AND currency = :currency AND date = :date
+           LIMIT 1""",
+    )
+    suspend fun findByOccurrence(
+        messageType: String,
+        merchantKey: String,
+        currency: String,
+        date: Long,
+    ): TransactionEntity?
+
+    /**
+     * Payments of one kind to the same normalized merchant, used by recurrence detection, so a
+     * card payment is only ever compared with earlier card payments.
      * Only active expenses count: a reversed payment is not evidence of a subscription.
      */
     @Query(
         """SELECT * FROM transactions
-           WHERE merchant_key = :merchantKey AND type = 'expense' AND status = 'active'
+           WHERE merchant_key = :merchantKey AND message_type = :messageType
+             AND type = 'expense' AND status = 'active'
            ORDER BY date DESC""",
     )
-    suspend fun getActiveExpenseHistoryByMerchant(merchantKey: String): List<TransactionEntity>
+    suspend fun getActiveExpenseHistoryByMerchant(
+        merchantKey: String,
+        messageType: String,
+    ): List<TransactionEntity>
 
     @Query("SELECT * FROM transactions ORDER BY date DESC, id DESC")
     fun observeAll(): Flow<List<TransactionEntity>>
@@ -124,24 +147,28 @@ interface TransactionDao {
      * Fees are summed for active records only. A reversal notice never states whether the fee was
      * refunded, so a reversed record's fee is treated as unconfirmed: it stays stored on its row
      * and is surfaced for review, but it is counted as neither a charge nor a refund here.
+     *
+     * Every sum is per currency, because minor units of two currencies can never be added.
      */
     @Query(
-        """SELECT 'expense' AS type, category, SUM(amount) AS amount
+        """SELECT 'expense' AS type, category, currency, SUM(amount) AS amount
            FROM transactions
            WHERE type = 'expense' AND status = 'active'
              AND date >= :startInclusive AND date < :endExclusive
-           GROUP BY category
+           GROUP BY category, currency
            UNION ALL
-           SELECT 'expense' AS type, 'Fees and charges' AS category, SUM(fee_amount_cents) AS amount
+           SELECT 'expense' AS type, 'Fees and charges' AS category, currency,
+             SUM(fee_amount_cents) AS amount
            FROM transactions
            WHERE status = 'active' AND fee_amount_cents > 0
              AND date >= :startInclusive AND date < :endExclusive
+           GROUP BY currency
            UNION ALL
-           SELECT 'income' AS type, category, SUM(amount) AS amount
+           SELECT 'income' AS type, category, currency, SUM(amount) AS amount
            FROM transactions
            WHERE type = 'income' AND status = 'active'
              AND date >= :startInclusive AND date < :endExclusive
-           GROUP BY category""",
+           GROUP BY category, currency""",
     )
     fun observeMonthlyAmountsByTypeAndCategory(
         startInclusive: Long,

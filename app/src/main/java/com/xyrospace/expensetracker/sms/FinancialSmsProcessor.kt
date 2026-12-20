@@ -293,6 +293,20 @@ class FinancialSmsProcessor @Inject constructor(
             }
         }
 
+        // 4. A card notice carries no reference at all, so its merchant, currency and time to the
+        //    second identify it. The surrounding database transaction keeps check and insert atomic.
+        if (draft.messageType == MessageTypes.CARD_PAYMENT &&
+            transactionDao.findByOccurrence(
+                messageType = entity.messageType,
+                merchantKey = entity.merchantKey,
+                currency = entity.currency,
+                date = entity.date,
+            ) != null
+        ) {
+            if (BuildConfig.DEBUG) SmsDiagnostics.log("Duplicate card notice; existing record kept")
+            return
+        }
+
         val id = try {
             transactionDao.insert(entity)
         } catch (cancellation: CancellationException) {
@@ -566,6 +580,7 @@ class FinancialSmsProcessor @Inject constructor(
             amountCents = draft.amountCents,
             currency = draft.currency,
             occurredAtMillis = draft.timestampMillis,
+            messageType = draft.messageType,
         )
         return MerchantCategoryWrapper(resolved.name, resolved.needsReview)
     }

@@ -148,11 +148,11 @@ fun TransactionFormContent(
                     onValueChange = onAmountChange,
                     modifier = Modifier.fillMaxWidth().testTag("form_amount"),
                     label = { Text("Amount") },
-                    prefix = { Text("KES") },
+                    prefix = { Text(state.currency) },
                     singleLine = true,
                     isError = state.errors.amount != null,
                     supportingText = {
-                        Text(state.errors.amount ?: "Enter the amount in Kenyan shillings.")
+                        Text(state.errors.amount ?: "Enter the amount in ${state.currency}.")
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     enabled = !state.isSaving,

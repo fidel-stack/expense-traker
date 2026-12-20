@@ -22,7 +22,9 @@ The current foundation includes:
 
 Stage 7 adds multi-source processing: M-Pesa-to-bank transfers, Co-operative Bank confirmations of those transfers, bank-to-M-Pesa payments, bank bill payments, Ziidi investments and withdrawals (M-Pesa `sent to ZIIDI` and the `ZIDII` sender), cross-source reconciliation by shared M-Pesa reference, and merchant categorisation by recipient rule, subscription keyword or recurrence.
 
-Only formats backed by a real template are recognised: the Co-operative Bank confirmation, outgoing M-Pesa and bill-payment shapes. Other banks' messages are allowlisted and, when clearly financial, held for review rather than guessed at. Category-management UI and reports remain placeholders.
+Stage 8 adds successful card payments. They keep their original currency, unsuccessful and declined payments are ignored, and amounts in other currencies are shown beside the KES totals without conversion.
+
+Only formats backed by a real template are recognised: the Co-operative Bank confirmation, outgoing M-Pesa, bill-payment and card-payment shapes. Other banks' messages are allowlisted and, when clearly financial, held for review rather than guessed at. Category-management UI and reports remain placeholders.
 
 ## Requirements
 
