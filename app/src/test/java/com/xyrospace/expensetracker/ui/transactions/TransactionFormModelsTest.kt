@@ -220,31 +220,47 @@ class TransactionFormModelsTest {
     }
 
     @Test
-    fun transfersCannotBeConvertedToIncomeOrExpenseWhenEdited() {
-        val existing = TransactionEntity(
+    fun aSavedTransactionCanBecomeATransferAndChangeBack() {
+        val payment = TransactionEntity(
             id = 9L,
             amount = 1_000,
-            type = TransactionType.TRANSFER,
-            category = "Cash",
-            date = 100L,
-            source = TransactionSource.BANK,
-            transactionCode = "TRX-9",
-            createdTimestamp = 10L,
-        )
-        val state = TransactionFormState(
-            transactionId = 9L,
-            existing = existing,
-            amountInput = "10",
             type = TransactionType.EXPENSE,
-            category = "Cash",
-            date = LocalDate.of(1970, 1, 1),
-            categories = categories,
+            category = UNCATEGORIZED_CATEGORY,
+            date = 100L,
+            source = TransactionSource.MPESA,
+            transactionCode = "TRX-9",
+            needsReview = true,
+            createdTimestamp = 10L,
+            feeAmountCents = 13L,
         )
-        assertFalse(state.canChangeType)
-        val edited = buildEditedTransaction(existing, state, 1_000L, "Cash", 10L, utc)
-        assertEquals(TransactionType.TRANSFER, edited.type)
-        assertEquals("TRX-9", edited.transactionCode)
-        assertEquals(TransactionSource.BANK, edited.source)
-        assertFalse(edited.needsReview)
+        fun edit(existing: TransactionEntity, type: TransactionType) = buildEditedTransaction(
+            existing = existing,
+            state = TransactionFormState(
+                transactionId = 9L,
+                existing = existing,
+                type = type,
+                category = UNCATEGORIZED_CATEGORY,
+                date = LocalDate.of(1970, 1, 1),
+            ),
+            amountMinor = 1_000L,
+            categoryName = UNCATEGORIZED_CATEGORY,
+            nowMillis = 10L,
+            zoneId = utc,
+        )
+
+        val transfer = edit(payment, TransactionType.TRANSFER)
+        assertEquals(TransactionType.TRANSFER, transfer.type)
+        assertFalse(transfer.needsReview)
+        // Only the fee is still spending.
+        assertEquals(13L, transfer.expenseContributionCents())
+
+        // Changing back restores the original record completely.
+        assertEquals(payment, edit(transfer, TransactionType.EXPENSE))
+    }
+
+    @Test
+    fun transferIsOfferedOnlyForSavedTransactions() {
+        assertFalse(TransactionType.TRANSFER in TransactionFormState().typeChoices)
+        assertTrue(TransactionType.TRANSFER in TransactionFormState(transactionId = 9L).typeChoices)
     }
 }

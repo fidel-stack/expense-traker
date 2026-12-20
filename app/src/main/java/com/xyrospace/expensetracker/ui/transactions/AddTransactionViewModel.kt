@@ -124,10 +124,7 @@ class AddTransactionViewModel @Inject constructor(
     }
 
     fun onTypeChange(type: TransactionType) {
-        if (type == TransactionType.TRANSFER) return
-        _uiState.update {
-            if (!it.canChangeType) it else it.copy(type = type)
-        }
+        _uiState.update { if (type in it.typeChoices) it.copy(type = type) else it }
     }
 
     fun onCategoryChange(category: String) {
@@ -212,7 +209,10 @@ class AddTransactionViewModel @Inject constructor(
                             recipientRuleRepository.setCategory(ruleRecipient, categoryName)
                         }
                     }
-                    if (!categoryName.equals(UNCATEGORIZED_CATEGORY, ignoreCase = true)) {
+                    // A transfer needs no category, so marking one answers the reminder too.
+                    if (state.type == TransactionType.TRANSFER ||
+                        !categoryName.equals(UNCATEGORIZED_CATEGORY, ignoreCase = true)
+                    ) {
                         categoryPrompt.dismiss(existing.id)
                     }
                 } else {

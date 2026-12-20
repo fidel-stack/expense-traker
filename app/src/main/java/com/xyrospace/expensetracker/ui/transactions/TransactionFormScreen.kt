@@ -168,28 +168,24 @@ fun TransactionFormContent(
                 Column {
                     Text("Transaction type", style = MaterialTheme.typography.labelLarge)
                     Spacer(Modifier.height(6.dp))
-                    if (state.canChangeType) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.typeChoices.forEach { type ->
                             FilterChip(
-                                selected = state.type == TransactionType.EXPENSE,
-                                onClick = { onTypeChange(TransactionType.EXPENSE) },
-                                label = { Text("Expense") },
-                                modifier = Modifier.testTag("form_type_expense"),
-                                enabled = !state.isSaving,
-                            )
-                            FilterChip(
-                                selected = state.type == TransactionType.INCOME,
-                                onClick = { onTypeChange(TransactionType.INCOME) },
-                                label = { Text("Income") },
-                                modifier = Modifier.testTag("form_type_income"),
+                                selected = state.type == type,
+                                onClick = { onTypeChange(type) },
+                                label = { Text(transactionTypeLabel(type)) },
+                                modifier = Modifier.testTag("form_type_${type.storageValue}"),
                                 enabled = !state.isSaving,
                             )
                         }
-                    } else {
+                    }
+                    if (state.type == TransactionType.TRANSFER) {
                         Text(
-                            text = "Transfer — transfers keep their original type when edited.",
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = "Money moved between your own accounts. The amount isn't counted " +
+                                "as spending or income, but any fee still is.",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("form_transfer_note"),
                         )
                     }
                 }

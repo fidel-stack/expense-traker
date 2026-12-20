@@ -30,6 +30,8 @@ Stage 10 categorises well-known merchants (for example Uber, Naivas, KPLC and Ju
 
 Stage 11 adds category reminders: a local notification asks for a category when a new transaction has none, and opens that transaction when tapped. Turn it on in Settings.
 
+Stage 12 lets any saved transaction be marked as a transfer between your own accounts while editing it, and changed back. Transfers stay out of the totals; their fees do not.
+
 Only formats backed by a real template are recognised: the Co-operative Bank confirmation, outgoing M-Pesa, bill-payment and card-payment shapes. Other banks' messages are allowlisted and, when clearly financial, held for review rather than guessed at. Category-management UI and reports remain placeholders.
 
 ## Requirements

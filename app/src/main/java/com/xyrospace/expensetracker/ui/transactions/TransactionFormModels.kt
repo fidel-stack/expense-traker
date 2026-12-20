@@ -84,9 +84,13 @@ data class TransactionFormState(
     /** An edited record keeps its own currency; new manual entries use the home currency. */
     val currency: String get() = existing?.currency ?: HOME_CURRENCY
 
-    /** Transfers keep their transfer semantics instead of being converted to income or expense. */
-    val canChangeType: Boolean
-        get() = existing?.type != TransactionType.TRANSFER
+    /** A saved record can be a move between the user's own accounts that no message identifies. */
+    val typeChoices: List<TransactionType>
+        get() = if (isEditing) {
+            listOf(TransactionType.EXPENSE, TransactionType.INCOME, TransactionType.TRANSFER)
+        } else {
+            listOf(TransactionType.EXPENSE, TransactionType.INCOME)
+        }
 
     /** Who a saved rule would apply to, or null when no useful rule can be made. */
     val ruleRecipient: String?
@@ -200,22 +204,17 @@ fun buildEditedTransaction(
     nowMillis: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): TransactionEntity {
-    val resolvedType = if (existing.type == TransactionType.TRANSFER) {
-        TransactionType.TRANSFER
-    } else {
-        state.type
-    }
     return existing.copy(
         id = existing.id,
         amount = amountMinor,
-        type = resolvedType,
+        type = state.type,
         category = categoryName,
         recipient = state.recipient.trim().ifEmpty { null },
         date = editedTimestamp(existing.date, state.date, nowMillis, zoneId),
         // Source, external code, legacy id, and creation time are preserved from the original record.
         source = existing.source,
         transactionCode = existing.transactionCode,
-        needsReview = computeNeedsReview(resolvedType, categoryName),
+        needsReview = computeNeedsReview(state.type, categoryName),
         description = state.note.trim(),
         createdTimestamp = existing.createdTimestamp,
         legacyId = existing.legacyId,

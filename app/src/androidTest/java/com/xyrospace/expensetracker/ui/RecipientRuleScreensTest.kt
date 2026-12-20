@@ -115,6 +115,36 @@ class RecipientRuleScreensTest {
     }
 
     @Test
+    fun aSavedTransactionCanBeMarkedAsATransferButANewOneCannot() {
+        var form by mutableStateOf(TransactionFormState(categories = listOf(food)))
+        composeRule.setContent {
+            ExpenseTrackerTheme {
+                TransactionFormContent(
+                    state = form,
+                    onBack = {},
+                    onAmountChange = {},
+                    onTypeChange = { form = form.copy(type = it) },
+                    onCategoryChange = {},
+                    onRecipientChange = {},
+                    onDateChange = {},
+                    onNoteChange = {},
+                    onSave = {},
+                    onRetryLoad = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("form_type_expense").assertExists()
+        composeRule.onNodeWithTag("form_type_transfer").assertDoesNotExist()
+
+        form = form.copy(transactionId = 1)
+        composeRule.onNodeWithTag("form_transfer_note").assertDoesNotExist()
+        composeRule.onNodeWithTag("form_type_transfer").performClick()
+        composeRule.onNodeWithTag("form_transfer_note").assertExists()
+        composeRule.onNodeWithTag("form_type_expense").performClick()
+        composeRule.runOnIdle { assertEquals(TransactionType.EXPENSE, form.type) }
+    }
+
+    @Test
     fun settingsListsRulesAndReportsEditAndRemove() {
         val events = mutableListOf<String>()
         showSettings(

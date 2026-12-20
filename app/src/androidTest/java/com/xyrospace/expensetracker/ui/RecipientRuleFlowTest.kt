@@ -151,6 +151,39 @@ class RecipientRuleFlowTest {
         assertTrue(ruleDao.getAll().isEmpty())
     }
 
+    private suspend fun totals() = database.transactionDao()
+        .observeMonthlyAmountsByTypeAndCategory(0L, 10_000L).first()
+        .associate { (it.type to it.category) to it.amount }
+
+    @Test
+    fun markingATransferTakesTheAmountButNotTheFeeOutOfTheTotalsAndCanBeUndone() = runBlocking {
+        val id = insertCardPayment()
+        val dao = database.transactionDao()
+        val payment = dao.getById(id)!!.copy(feeAmountCents = 1_300L)
+        dao.update(payment)
+        val spending = mapOf(
+            ("expense" to "Uncategorized") to 2_320L,
+            ("expense" to "Fees and charges") to 1_300L,
+        )
+        assertEquals(spending, totals())
+
+        val editor = editor(id)
+        editor.onTypeChange(TransactionType.TRANSFER)
+        editor.save()
+        // Only the type changed, so there is no question about the category.
+        assertFalse(editor.await { it.isSaved || it.isAskingAboutRule }.isAskingAboutRule)
+        assertEquals(payment.copy(type = TransactionType.TRANSFER, needsReview = false), dao.getById(id))
+        assertEquals(mapOf(("expense" to "Fees and charges") to 1_300L), totals())
+        assertEquals(listOf(id), dismissed)
+
+        val undo = editor(id)
+        undo.onTypeChange(TransactionType.EXPENSE)
+        undo.save()
+        undo.await { it.isSaved }
+        assertEquals(payment, dao.getById(id))
+        assertEquals(spending, totals())
+    }
+
     @Test
     fun dismissingTheQuestionSavesNothing() = runBlocking {
         val id = insertCardPayment()
