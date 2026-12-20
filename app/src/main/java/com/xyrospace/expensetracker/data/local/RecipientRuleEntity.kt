@@ -29,6 +29,8 @@ data class RecipientRuleEntity(
     @ColumnInfo(name = "recipient_name") val recipientName: String,
     @ColumnInfo(name = "normalized_recipient") val normalizedRecipient: String,
     val category: String,
+    /** Money to or from this name only moves between the user's own accounts. */
+    @ColumnInfo(name = "is_own_account", defaultValue = "0") val isOwnAccount: Boolean = false,
 ) {
     init {
         require(recipientName.isNotBlank()) { "Recipient names cannot be blank." }
@@ -39,11 +41,17 @@ data class RecipientRuleEntity(
     }
 
     companion object {
-        fun create(id: Long = 0, recipientName: String, category: String) = RecipientRuleEntity(
+        fun create(
+            id: Long = 0,
+            recipientName: String,
+            category: String,
+            isOwnAccount: Boolean = false,
+        ) = RecipientRuleEntity(
             id = id,
             recipientName = recipientName.trim(),
             normalizedRecipient = RecipientNameNormalizer.normalize(recipientName),
             category = category,
+            isOwnAccount = isOwnAccount,
         )
     }
 }

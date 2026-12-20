@@ -35,6 +35,8 @@ object DatabaseModule {
                 ExpenseTrackerDatabase.MIGRATION_1_2,
                 ExpenseTrackerDatabase.MIGRATION_2_3,
                 ExpenseTrackerDatabase.MIGRATION_3_4,
+                ExpenseTrackerDatabase.MIGRATION_4_5,
+                ExpenseTrackerDatabase.MIGRATION_5_6,
             )
             .addCallback(CategorySeedCallback())
             .build()

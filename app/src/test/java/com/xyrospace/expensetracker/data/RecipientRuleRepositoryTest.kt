@@ -55,6 +55,45 @@ class RecipientRuleRepositoryTest {
     }
 
     @Test
+    fun anOwnAccountReplacesTheRuleForTheNameAndKeepsItsFlagWhenTheCategoryChanges() = runBlocking {
+        repository.setCategory("John Doe 0712", "Food")
+        repository.setOwnAccount("JOHN DOE 0712", "Bank transfer")
+        repository.setCategory("JOHN DOE 0712", "Other")
+
+        val rule = dao.rules.single()
+        assertEquals("Other", rule.category)
+        assertEquals(true, rule.isOwnAccount)
+    }
+
+    @Test
+    fun selfTransferAndOwnAccountAlwaysGoTogether() = runBlocking {
+        repository.setOwnAccount("First", "Uncategorized")
+        repository.setCategory("Second", "Self transfer")
+        repository.save(null, "Third", "Self transfer")
+        repository.save(null, "Fourth", "Uncategorized", isOwnAccount = true)
+
+        assertEquals(4, dao.rules.size)
+        assertEquals(setOf("Self transfer"), dao.rules.map { it.category }.toSet())
+        assertEquals(setOf(true), dao.rules.map { it.isOwnAccount }.toSet())
+
+        repository.clearOwnAccount("First", "Self transfer")
+        assertEquals(3, dao.rules.size)
+    }
+
+    @Test
+    fun clearingAnOwnAccountKeepsOnlyARuleThatStillDecidesSomething() = runBlocking {
+        repository.setOwnAccount("First", "Uncategorized")
+        repository.setOwnAccount("Second", "Uncategorized")
+        repository.clearOwnAccount("First", "Uncategorized")
+        repository.clearOwnAccount("Second", "Food")
+        repository.clearOwnAccount("Unknown", "Food")
+
+        val rule = dao.rules.single()
+        assertEquals("Second" to "Food", rule.recipientName to rule.category)
+        assertEquals(false, rule.isOwnAccount)
+    }
+
+    @Test
     fun theExactNameWinsAndUnrelatedNamesNeverMatch() = runBlocking {
         dao.insert(RecipientRuleEntity.create(recipientName = "A-B", category = "Food"))
         dao.insert(RecipientRuleEntity.create(recipientName = "A B", category = "Travel"))

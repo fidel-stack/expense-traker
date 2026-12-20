@@ -124,13 +124,11 @@ class AddTransactionViewModel @Inject constructor(
     }
 
     fun onTypeChange(type: TransactionType) {
-        _uiState.update { if (type in it.typeChoices) it.copy(type = type) else it }
+        _uiState.update { it.withType(type) }
     }
 
     fun onCategoryChange(category: String) {
-        _uiState.update {
-            it.copy(category = category, errors = it.errors.copy(category = null))
-        }
+        _uiState.update { it.withCategory(category) }
     }
 
     fun onRecipientChange(value: String) {
@@ -145,31 +143,50 @@ class AddTransactionViewModel @Inject constructor(
         _uiState.update { it.copy(note = value) }
     }
 
-    /** Saves, first asking about a rule when the category of an imported payment was changed. */
+    /** Saves, first asking whether the change also applies to the recipient's later transactions. */
     fun save() {
-        if (!_uiState.value.isAskingAboutRule) submit(applyToAll = null)
+        if (!_uiState.value.isAskingAboutRule) submit(answered = null, applyToAll = false)
     }
 
-    /** Answers "Apply to all payments to this recipient?" and finishes saving. */
+    /** Answers the open question and finishes saving. */
     fun onRuleAnswer(applyToAll: Boolean) {
-        if (!_uiState.value.isAskingAboutRule) return
+        val question = _uiState.value.ruleQuestion ?: return
         dismissRuleQuestion()
-        submit(applyToAll)
+        submit(question, applyToAll)
     }
 
     /** Returns to the form without saving anything. */
     fun dismissRuleQuestion() {
-        _uiState.update { it.copy(isAskingAboutRule = false) }
+        _uiState.update { it.copy(ruleQuestion = null) }
     }
 
-    private suspend fun shouldAskAboutRule(state: TransactionFormState, category: String): Boolean {
-        val recipient = state.ruleRecipient
-        return recipient != null && state.isCategoryChanged &&
-            recipientRuleRepository.findMatching(recipient)?.category != category
+    /** At most one question per edit: what the money is matters more than its category. */
+    private suspend fun questionFor(state: TransactionFormState, category: String): RuleQuestion? {
+        val existing = state.existing ?: return null
+        val recipient = ruleRecipientFor(existing) ?: return null
+        val rule = recipientRuleRepository.findMatching(recipient)
+        val wasTransfer = existing.type == TransactionType.TRANSFER
+        val isTransfer = state.type == TransactionType.TRANSFER
+        val becomesOwn = isTransfer && (!wasTransfer || category == SELF_TRANSFER_CATEGORY)
+        val hasNews = !wasTransfer || state.isCategoryChanged
+        return when {
+            becomesOwn && hasNews && rule?.isOwnAccount != true -> RuleQuestion.OWN_ACCOUNT
+            wasTransfer && !isTransfer && rule?.isOwnAccount == true -> RuleQuestion.NOT_OWN_ACCOUNT
+            state.ruleRecipient != null && state.isCategoryChanged && rule?.category != category ->
+                RuleQuestion.CATEGORY
+            else -> null
+        }
     }
 
-    /** [applyToAll] is null until the user has answered the rule question. */
-    private fun submit(applyToAll: Boolean?) {
+    private suspend fun applyToRecipient(question: RuleQuestion, recipient: String, category: String) =
+        when (question) {
+            RuleQuestion.CATEGORY -> recipientRuleRepository.setCategory(recipient, category)
+            RuleQuestion.OWN_ACCOUNT -> recipientRuleRepository.setOwnAccount(recipient, category)
+            RuleQuestion.NOT_OWN_ACCOUNT -> recipientRuleRepository.clearOwnAccount(recipient, category)
+        }
+
+    /** [answered] is null until the user has answered the question this edit raises. */
+    private fun submit(answered: RuleQuestion?, applyToAll: Boolean) {
         val state = _uiState.value
         if (state.isSaving || state.isSaved || state.isLoading || state.isNotFound) return
 
@@ -186,8 +203,9 @@ class AddTransactionViewModel @Inject constructor(
         }
         viewModelScope.launch {
             try {
-                if (applyToAll == null && shouldAskAboutRule(state, categoryName)) {
-                    _uiState.update { it.copy(isSaving = false, isAskingAboutRule = true) }
+                val question = if (answered == null) questionFor(state, categoryName) else null
+                if (question != null) {
+                    _uiState.update { it.copy(isSaving = false, ruleQuestion = question) }
                     return@launch
                 }
                 val now = System.currentTimeMillis()
@@ -204,9 +222,9 @@ class AddTransactionViewModel @Inject constructor(
                         if (updated == 0) {
                             throw IllegalStateException("This transaction no longer exists.")
                         }
-                        val ruleRecipient = state.ruleRecipient
-                        if (applyToAll == true && ruleRecipient != null) {
-                            recipientRuleRepository.setCategory(ruleRecipient, categoryName)
+                        val recipient = ruleRecipientFor(existing)
+                        if (applyToAll && answered != null && recipient != null) {
+                            applyToRecipient(answered, recipient, categoryName)
                         }
                     }
                     // A transfer needs no category, so marking one answers the reminder too.
@@ -247,6 +265,7 @@ class AddTransactionViewModel @Inject constructor(
                     note = "",
                     date = LocalDate.now(),
                     type = TransactionType.EXPENSE,
+                    typeBeforeSelfTransfer = null,
                     category = resolveCategoryName(UNCATEGORIZED_CATEGORY, state.categories)
                         ?: state.categories.firstOrNull()?.name.orEmpty(),
                     errors = TransactionFormErrors(),

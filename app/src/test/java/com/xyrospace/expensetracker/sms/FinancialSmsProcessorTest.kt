@@ -301,8 +301,50 @@ class FinancialSmsProcessorTest {
         assertEquals(emptyList<TransactionEntity>(), asked)
     }
 
-    private fun addRule(name: String, category: String) = runBlocking {
-        recipientRuleDao.insert(RecipientRuleEntity.create(recipientName = name, category = category))
+    private fun addRule(name: String, category: String, isOwnAccount: Boolean = false) = runBlocking {
+        recipientRuleDao.insert(
+            RecipientRuleEntity.create(
+                recipientName = name,
+                category = category,
+                isOwnAccount = isOwnAccount,
+            ),
+        )
+    }
+
+    @Test
+    fun moneyToAndFromAnOwnAccountIsATransferFromEverySourceWithoutAQuestion() {
+        addRule("JOHN DOE 0712345678", "Self transfer", isOwnAccount = true)
+        addRule("Example Utility", "Self transfer", isOwnAccount = true)
+        addRule("EXAMPLE SERVICES", "Bank transfer", isOwnAccount = true)
+
+        deliver(PERSON_SEND)
+        deliver(
+            "QGH4XYZ12C Confirmed. You have received Ksh500.00 from JOHN DOE 0712345678 " +
+                "on 5/10/26 at 2:15 PM. New M-PESA balance is Ksh1,000.00.",
+        )
+        deliver(PAYBILL_EXAMPLE)
+        deliver(BANK_BILL, sender = "COOPBANK")
+
+        assertEquals(4, transactionDao.rows.size)
+        assertTrue(transactionDao.rows.all { it.type == TransactionType.TRANSFER })
+        assertTrue(transactionDao.rows.none { it.needsReview })
+        assertEquals(
+            listOf("Self transfer", "Self transfer", "Self transfer", "Bank transfer"),
+            transactionDao.rows.map { it.category },
+        )
+        assertEquals(emptyList<TransactionEntity>(), asked)
+        // The fee is still money spent.
+        assertEquals(1_300L, transactionDao.rows.first().expenseContributionCents())
+    }
+
+    @Test
+    fun anOwnAccountDoesNotAffectSomeoneElseWithTheSameName() {
+        addRule("JOHN DOE 0712345678", "Uncategorized", isOwnAccount = true)
+
+        deliver(PERSON_SEND.replace("0712345678", "0712345679"))
+
+        assertEquals(TransactionType.EXPENSE, transactionDao.rows.single().type)
+        assertEquals(1, asked.size)
     }
 
     @Test
@@ -1060,6 +1102,7 @@ class FinancialSmsProcessorTest {
             "Ziidi investment",
             "Subscriptions",
             "Bills and utilities",
+            "Self transfer",
         )
 
         private const val PERSON_SEND =

@@ -8,6 +8,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +38,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -60,6 +64,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,6 +72,7 @@ import androidx.core.app.ActivityCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.xyrospace.expensetracker.data.categorization.MerchantCategoryResolver
 import com.xyrospace.expensetracker.data.local.CategoryEntity
 import com.xyrospace.expensetracker.data.local.RecipientRuleEntity
 import com.xyrospace.expensetracker.sms.AllowedSender
@@ -146,6 +152,7 @@ fun SettingsScreen(
             onEdit = viewModel::onEditRuleClick,
             onNameChange = viewModel::onRuleNameChange,
             onCategoryChange = viewModel::onRuleCategoryChange,
+            onOwnAccountChange = viewModel::onRuleOwnAccountChange,
             onConfirm = viewModel::confirmRule,
             onDismiss = viewModel::dismissRuleDialog,
             onRemove = viewModel::onRemoveRuleClick,
@@ -169,6 +176,7 @@ class RuleActions(
     val onEdit: (RecipientRuleEntity) -> Unit = {},
     val onNameChange: (String) -> Unit = {},
     val onCategoryChange: (String) -> Unit = {},
+    val onOwnAccountChange: (Boolean) -> Unit = {},
     val onConfirm: () -> Unit = {},
     val onDismiss: () -> Unit = {},
     val onRemove: (RecipientRuleEntity) -> Unit = {},
@@ -266,8 +274,9 @@ fun SettingsContent(
                 item {
                     Text(
                         text = "New payments to these recipients always get the category you " +
-                            "chose, ahead of keywords and recurring payments. You can also save " +
-                            "a rule while editing a transaction.",
+                            "chose, ahead of keywords and recurring payments. Your own accounts " +
+                            "are recorded as transfers. You can also save a rule while editing a " +
+                            "transaction.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -649,6 +658,12 @@ private fun SenderRow(sender: AllowedSender, onRemove: () -> Unit) {
     }
 }
 
+private fun ruleSummary(rule: RecipientRuleEntity): String = when {
+    !rule.isOwnAccount -> rule.category
+    rule.category == MerchantCategoryResolver.SELF_TRANSFER -> "My own account"
+    else -> "My own account · ${rule.category}"
+}
+
 @Composable
 private fun RuleRow(rule: RecipientRuleEntity, onEdit: () -> Unit, onRemove: () -> Unit) {
     Row(
@@ -668,7 +683,7 @@ private fun RuleRow(rule: RecipientRuleEntity, onEdit: () -> Unit, onRemove: () 
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = rule.category,
+                text = ruleSummary(rule),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -695,7 +710,7 @@ private fun RuleDialog(
         modifier = Modifier.testTag("rule_dialog"),
         title = { Text(if (dialog.ruleId == null) "Add recipient rule" else "Edit recipient rule") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     text = "Enter the name as it appears on the transaction. Upper case and " +
                         "punctuation don't matter.",
@@ -710,12 +725,41 @@ private fun RuleDialog(
                     modifier = Modifier.fillMaxWidth().testTag("rule_name"),
                 )
                 Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .toggleable(
+                            value = dialog.isOwnAccount,
+                            role = Role.Checkbox,
+                            onValueChange = actions.onOwnAccountChange,
+                        )
+                        .testTag("rule_own_account"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = dialog.isOwnAccount,
+                        onCheckedChange = null,
+                        modifier = Modifier.padding(end = 12.dp, top = 8.dp, bottom = 8.dp),
+                    )
+                    Column {
+                        Text("This is my own account")
+                        Text(
+                            text = "New transactions become transfers and stay out of your totals.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 Box {
                     OutlinedButton(
                         onClick = { showCategories = true },
                         modifier = Modifier.fillMaxWidth().testTag("rule_category"),
                     ) {
-                        Text(dialog.category ?: "Choose a category", modifier = Modifier.weight(1f))
+                        Text(
+                            text = dialog.category ?: "Choose a category",
+                            modifier = Modifier.weight(1f),
+                        )
                         Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
                     }
                     DropdownMenu(
@@ -766,8 +810,13 @@ private fun RemoveRuleDialog(
         title = { Text("Remove rule?") },
         text = {
             Text(
-                "New payments to ${rule.recipientName} will no longer be filed under " +
-                    "${rule.category}. Saved transactions are not affected.",
+                if (rule.isOwnAccount) {
+                    "New transactions with ${rule.recipientName} will count as spending or income " +
+                        "again. Saved transactions are not affected."
+                } else {
+                    "New payments to ${rule.recipientName} will no longer be filed under " +
+                        "${rule.category}. Saved transactions are not affected."
+                },
             )
         },
         confirmButton = {

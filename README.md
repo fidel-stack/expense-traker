@@ -30,7 +30,9 @@ Stage 10 categorises well-known merchants (for example Uber, Naivas, KPLC and Ju
 
 Stage 11 adds category reminders: a local notification asks for a category when a new transaction has none, and opens that transaction when tapped. Turn it on in Settings.
 
-Stage 12 lets any saved transaction be marked as a transfer between your own accounts while editing it, and changed back. Transfers stay out of the totals; their fees do not.
+Stage 12 lets any transaction be marked as a transfer between your own accounts, and changed back. Transfers stay out of the totals; their fees do not.
+
+Stage 13 adds own accounts: a recipient rule can say that a name is your own account, so later transactions with it are recorded as transfers automatically. Such transfers are filed under `Self transfer`, and choosing that category always makes a transaction a transfer.
 
 Only formats backed by a real template are recognised: the Co-operative Bank confirmation, outgoing M-Pesa, bill-payment and card-payment shapes. Other banks' messages are allowlisted and, when clearly financial, held for review rather than guessed at. Category-management UI and reports remain placeholders.
 
@@ -68,7 +70,7 @@ The unit suite covers the M-Pesa amount/date parsers, the supported M-Pesa, bank
 
 ## Database notes
 
-The Room database is `ExpenseTrackerDatabase`, currently schema version 4. Schema snapshots are checked in under `app/schemas/`. The 1 → 2 migration preserves Stage 1 transaction fields and stores the former text ID in `legacy_id`; old custom category names are retained. Legacy duplicate references are retained as rows, with duplicate codes cleared and flagged for review. The 2 → 3 migration is additive: it adds `fee_amount_cents`, `message_type`, `status`, `reversed_at` and `reversal_reference`, replaces the code-only unique index with a unique `(transaction_code, message_type)` index, adds the `pending_reversals` and `mpesa_review_records` tables, and idempotently seeds the two Stage 6 categories. The 3 → 4 migration copies every transaction into a rebuilt table with its original `id` (SQLite cannot widen the `source` CHECK constraint in place, so `ziidi` requires the swap), adds `currency` and `merchant_key`, adds the `transaction_references` and `pending_references` tables, gives review records a `source` column with their enum text folded to the documented storage values, and idempotently seeds the three Stage 7 categories. No row is dropped, and no migration has a destructive fallback.
+The Room database is `ExpenseTrackerDatabase`, currently schema version 6. Schema snapshots are checked in under `app/schemas/`. The 1 → 2 migration preserves Stage 1 transaction fields and stores the former text ID in `legacy_id`; old custom category names are retained. Legacy duplicate references are retained as rows, with duplicate codes cleared and flagged for review. The 2 → 3 migration is additive: it adds `fee_amount_cents`, `message_type`, `status`, `reversed_at` and `reversal_reference`, replaces the code-only unique index with a unique `(transaction_code, message_type)` index, adds the `pending_reversals` and `mpesa_review_records` tables, and idempotently seeds the two Stage 6 categories. The 3 → 4 migration copies every transaction into a rebuilt table with its original `id` (SQLite cannot widen the `source` CHECK constraint in place, so `ziidi` requires the swap), adds `currency` and `merchant_key`, adds the `transaction_references` and `pending_references` tables, gives review records a `source` column with their enum text folded to the documented storage values, and idempotently seeds the three Stage 7 categories. The 4 → 5 migration adds `is_own_account` to `recipient_rules`, and the 5 → 6 migration seeds the `Self transfer` category. No row is dropped, and no migration has a destructive fallback.
 
 Financial rules enforced by the schema and queries:
 

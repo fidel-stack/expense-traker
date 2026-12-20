@@ -169,7 +169,7 @@ fun TransactionFormContent(
                     Text("Transaction type", style = MaterialTheme.typography.labelLarge)
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        state.typeChoices.forEach { type ->
+                        TransactionType.entries.forEach { type ->
                             FilterChip(
                                 selected = state.type == type,
                                 onClick = { onTypeChange(type) },
@@ -320,9 +320,10 @@ fun TransactionFormContent(
         }
     }
 
-    val ruleRecipient = state.ruleRecipient
-    if (state.isAskingAboutRule && ruleRecipient != null) {
+    val ruleRecipient = state.existing?.let(::ruleRecipientFor)
+    if (state.ruleQuestion != null && ruleRecipient != null) {
         RuleQuestionDialog(
+            question = state.ruleQuestion,
             recipient = ruleRecipient,
             category = state.category,
             isIncoming = state.existing?.messageType == MessageTypes.MONEY_RECEIVED,
@@ -345,35 +346,39 @@ fun TransactionFormContent(
 
 @Composable
 private fun RuleQuestionDialog(
+    question: RuleQuestion,
     recipient: String,
     category: String,
     isIncoming: Boolean,
     onAnswer: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val title = when (question) {
+        RuleQuestion.CATEGORY -> if (isIncoming) {
+            "Apply to all money from this sender?"
+        } else {
+            "Apply to all payments to this recipient?"
+        }
+        RuleQuestion.OWN_ACCOUNT -> "Always treat this as your own account?"
+        RuleQuestion.NOT_OWN_ACCOUNT -> "Stop treating this as your own account?"
+    }
+    val effect = when (question) {
+        RuleQuestion.CATEGORY -> "From now on, new transactions with $recipient will be filed under $category."
+        RuleQuestion.OWN_ACCOUNT -> "From now on, new transactions with $recipient will be " +
+            "transfers, so they won't count as spending or income."
+        RuleQuestion.NOT_OWN_ACCOUNT -> "From now on, new transactions with $recipient will count " +
+            "as spending or income again."
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("rule_question"),
-        title = {
-            Text(
-                if (isIncoming) {
-                    "Apply to all money from this sender?"
-                } else {
-                    "Apply to all payments to this recipient?"
-                },
-            )
-        },
-        text = {
-            Text(
-                "From now on, new transactions with $recipient will be filed under $category. " +
-                    "Earlier ones stay as they are. You can change this in Settings.",
-            )
-        },
+        title = { Text(title) },
+        text = { Text("$effect Earlier ones stay as they are. You can change this in Settings.") },
         confirmButton = {
             TextButton(
                 onClick = { onAnswer(true) },
                 modifier = Modifier.testTag("rule_question_yes"),
-            ) { Text("Yes, apply to all") }
+            ) { Text(if (question == RuleQuestion.CATEGORY) "Yes, apply to all" else "Yes") }
         },
         dismissButton = {
             TextButton(

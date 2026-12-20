@@ -1,5 +1,6 @@
 package com.xyrospace.expensetracker.ui.transactions
 
+import com.xyrospace.expensetracker.data.categorization.MerchantCategoryResolver
 import com.xyrospace.expensetracker.data.local.CategoryEntity
 import com.xyrospace.expensetracker.data.model.HOME_CURRENCY
 import com.xyrospace.expensetracker.data.model.MessageTypes
@@ -16,6 +17,7 @@ import java.time.ZoneId
 import java.util.Locale
 
 const val UNCATEGORIZED_CATEGORY = "Uncategorized"
+const val SELF_TRANSFER_CATEGORY = MerchantCategoryResolver.SELF_TRANSFER
 
 private val AMOUNT_PATTERN = Regex("^(\\d+)(?:\\.(\\d{1,2}))?$")
 
@@ -60,6 +62,9 @@ data class TransactionFormErrors(
     val hasErrors: Boolean get() = amount != null || category != null
 }
 
+/** What an edit can also decide for the recipient's later transactions. */
+enum class RuleQuestion { CATEGORY, OWN_ACCOUNT, NOT_OWN_ACCOUNT }
+
 data class TransactionFormState(
     val transactionId: Long? = null,
     val existing: TransactionEntity? = null,
@@ -69,8 +74,10 @@ data class TransactionFormState(
     val recipient: String = "",
     val date: LocalDate = LocalDate.now(),
     val note: String = "",
-    /** Waiting for the user to say whether the new category applies to this recipient from now on. */
-    val isAskingAboutRule: Boolean = false,
+    /** Waiting for the user to say whether this change applies to the recipient from now on. */
+    val ruleQuestion: RuleQuestion? = null,
+    /** The type to return to when choosing `Self transfer` is undone by choosing another category. */
+    val typeBeforeSelfTransfer: TransactionType? = null,
     val categories: List<CategoryEntity> = emptyList(),
     val errors: TransactionFormErrors = TransactionFormErrors(),
     val isLoading: Boolean = false,
@@ -81,16 +88,10 @@ data class TransactionFormState(
 ) {
     val isEditing: Boolean get() = transactionId != null
 
+    val isAskingAboutRule: Boolean get() = ruleQuestion != null
+
     /** An edited record keeps its own currency; new manual entries use the home currency. */
     val currency: String get() = existing?.currency ?: HOME_CURRENCY
-
-    /** A saved record can be a move between the user's own accounts that no message identifies. */
-    val typeChoices: List<TransactionType>
-        get() = if (isEditing) {
-            listOf(TransactionType.EXPENSE, TransactionType.INCOME, TransactionType.TRANSFER)
-        } else {
-            listOf(TransactionType.EXPENSE, TransactionType.INCOME)
-        }
 
     /** Who a saved rule would apply to, or null when no useful rule can be made. */
     val ruleRecipient: String?
@@ -102,6 +103,37 @@ data class TransactionFormState(
 
     val sourceLabel: String
         get() = transactionSourceLabel(existing?.source ?: TransactionSource.MANUAL)
+}
+
+/**
+ * Changes the type and keeps the category consistent with it: a transfer without a category of its
+ * own becomes `Self transfer`, and that category never stays on spending or income.
+ */
+fun TransactionFormState.withType(newType: TransactionType): TransactionFormState {
+    if (newType == type) return this
+    val original = existing?.category
+    val isUntouched = category.isBlank() || category.equals(UNCATEGORIZED_CATEGORY, ignoreCase = true) ||
+        category.equals(original, ignoreCase = true)
+    val newCategory = when {
+        newType == TransactionType.TRANSFER && isUntouched ->
+            resolveCategoryName(SELF_TRANSFER_CATEGORY, categories) ?: category
+        newType != TransactionType.TRANSFER && category == SELF_TRANSFER_CATEGORY ->
+            original?.takeUnless { it == SELF_TRANSFER_CATEGORY } ?: UNCATEGORIZED_CATEGORY
+        else -> category
+    }
+    return copy(type = newType, category = newCategory, typeBeforeSelfTransfer = null)
+}
+
+/** Changes the category. Choosing `Self transfer` also makes the record a transfer. */
+fun TransactionFormState.withCategory(newCategory: String): TransactionFormState {
+    val changed = copy(category = newCategory, errors = errors.copy(category = null))
+    return when {
+        newCategory == SELF_TRANSFER_CATEGORY && type != TransactionType.TRANSFER ->
+            changed.copy(type = TransactionType.TRANSFER, typeBeforeSelfTransfer = type)
+        newCategory != SELF_TRANSFER_CATEGORY && typeBeforeSelfTransfer != null ->
+            changed.copy(type = typeBeforeSelfTransfer, typeBeforeSelfTransfer = null)
+        else -> changed
+    }
 }
 
 /**

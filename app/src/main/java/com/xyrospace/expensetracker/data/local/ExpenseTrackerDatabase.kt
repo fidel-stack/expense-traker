@@ -17,7 +17,7 @@ import com.xyrospace.expensetracker.data.model.TransactionEntity
         TransactionReferenceEntity::class,
         PendingReferenceEntity::class,
     ],
-    version = 4,
+    version = 6,
     exportSchema = true,
 )
 @TypeConverters(TransactionConverters::class)
@@ -322,6 +322,26 @@ abstract class ExpenseTrackerDatabase : RoomDatabase() {
 
                 DefaultCategories.seed(database)
                 DatabaseIntegrityTriggers.install(database)
+            }
+        }
+
+        /** Additive: every saved rule stays a category rule until the user says otherwise. */
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "ALTER TABLE recipient_rules ADD COLUMN is_own_account INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
+        /** Adds `Self transfer` and gives it to own accounts that had no category. */
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                DefaultCategories.seed(database)
+                database.execSQL(
+                    "UPDATE recipient_rules SET category = 'Self transfer' " +
+                        "WHERE is_own_account = 1 AND category = 'Uncategorized'",
+                )
             }
         }
 

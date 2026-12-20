@@ -37,19 +37,19 @@ class Stage2ModelTest {
     @Test
     fun defaultCategoriesContainTheStageTwoSetPlusStageSixAndSevenAdditionsWithValidMetadata() {
         // Each later stage appends its categories so existing rows keep their original ids.
-        assertEquals(18, DefaultCategories.all.size)
+        assertEquals(19, DefaultCategories.all.size)
         assertEquals(
             setOf(
                 "Food", "Transport", "Shopping", "Bills and utilities", "Airtime and data",
                 "Health", "Entertainment", "Education", "Rent", "Cash", "Family and people",
                 "Other", "Uncategorized", "Fees and charges", "Fuliza repayment",
-                "Bank transfer", "Ziidi investment", "Subscriptions",
+                "Bank transfer", "Ziidi investment", "Subscriptions", "Self transfer",
             ),
             DefaultCategories.all.map { it.name }.toSet(),
         )
         assertEquals(
-            listOf("Bank transfer", "Ziidi investment", "Subscriptions"),
-            DefaultCategories.all.takeLast(3).map { it.name },
+            listOf("Bank transfer", "Ziidi investment", "Subscriptions", "Self transfer"),
+            DefaultCategories.all.takeLast(4).map { it.name },
         )
         // The Stage 6 additions keep their original positions, so their ids are unchanged.
         assertEquals(
