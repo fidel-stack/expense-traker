@@ -12,7 +12,7 @@ object DatabaseIntegrityTriggers {
                     THEN RAISE(ABORT, 'transaction amount must be non-negative') END;
                 SELECT CASE WHEN NEW.type NOT IN ('expense', 'income', 'transfer')
                     THEN RAISE(ABORT, 'invalid transaction type') END;
-                SELECT CASE WHEN NEW.source NOT IN ('mpesa', 'bank', 'manual')
+                SELECT CASE WHEN NEW.source NOT IN ('mpesa', 'bank', 'manual', 'ziidi')
                     THEN RAISE(ABORT, 'invalid transaction source') END;
             END""".trimIndent(),
         )
@@ -24,7 +24,7 @@ object DatabaseIntegrityTriggers {
                     THEN RAISE(ABORT, 'transaction amount must be non-negative') END;
                 SELECT CASE WHEN NEW.type NOT IN ('expense', 'income', 'transfer')
                     THEN RAISE(ABORT, 'invalid transaction type') END;
-                SELECT CASE WHEN NEW.source NOT IN ('mpesa', 'bank', 'manual')
+                SELECT CASE WHEN NEW.source NOT IN ('mpesa', 'bank', 'manual', 'ziidi')
                     THEN RAISE(ABORT, 'invalid transaction source') END;
             END""".trimIndent(),
         )

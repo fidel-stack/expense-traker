@@ -1,5 +1,6 @@
 package com.xyrospace.expensetracker.ui.transactions
 
+import com.xyrospace.expensetracker.data.local.ReviewReason
 import com.xyrospace.expensetracker.data.model.MessageTypes
 import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.model.TransactionSource
@@ -137,6 +138,27 @@ fun transactionSourceLabel(source: TransactionSource): String = when (source) {
     TransactionSource.MANUAL -> "Manual entry"
     TransactionSource.MPESA -> "M-Pesa"
     TransactionSource.BANK -> "Bank"
+    TransactionSource.ZIIDI -> "Ziidi"
+}
+
+/**
+ * A short, user-facing description of what the record actually was, independent of its category.
+ * Bank transfers, bank payments and Ziidi movements are only clear once they are named, and the
+ * label must never come from the raw message text.
+ */
+fun transactionKindLabel(transaction: TransactionEntity): String? = when (transaction.messageType) {
+    MessageTypes.BANK_TRANSFER -> "Bank transfer"
+    MessageTypes.BANK_MPESA_PAYMENT -> "Bank payment"
+    MessageTypes.BANK_BILL_PAYMENT -> "Bank bill payment"
+    MessageTypes.ZIIDI_INVESTMENT -> "Ziidi investment"
+    MessageTypes.ZIIDI_WITHDRAWAL -> "Ziidi withdrawal"
+    else -> null
+}
+
+fun reviewReasonLabel(reason: ReviewReason): String = when (reason) {
+    ReviewReason.UNRECOGNIZED_FINANCIAL -> "Not recognized"
+    ReviewReason.BANK_UNRECOGNIZED_FINANCIAL -> "Bank message not recognized"
+    ReviewReason.REFERENCE_CONFLICT -> "Conflicting notifications"
 }
 
 fun transactionStatusLabel(status: TransactionStatus): String = when (status) {
@@ -174,3 +196,7 @@ fun isMarkAsIncomeEligible(transaction: TransactionEntity): Boolean =
         transaction.messageType == MessageTypes.MONEY_RECEIVED &&
         transaction.source == TransactionSource.MPESA &&
         !transaction.isReversed
+
+/** True when the record is awaiting a category decision from the user. */
+val TransactionEntity.isAwaitingCategory: Boolean
+    get() = needsReview && !isReversed

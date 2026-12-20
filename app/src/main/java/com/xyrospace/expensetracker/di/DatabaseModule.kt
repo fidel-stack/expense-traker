@@ -6,9 +6,13 @@ import com.xyrospace.expensetracker.data.local.CategoryDao
 import com.xyrospace.expensetracker.data.local.CategorySeedCallback
 import com.xyrospace.expensetracker.data.local.ExpenseTrackerDatabase
 import com.xyrospace.expensetracker.data.local.MpesaReviewRecordDao
+import com.xyrospace.expensetracker.data.local.PendingReferenceDao
 import com.xyrospace.expensetracker.data.local.PendingReversalDao
 import com.xyrospace.expensetracker.data.local.RecipientRuleDao
+import com.xyrospace.expensetracker.data.local.RoomTransactionRunner
 import com.xyrospace.expensetracker.data.local.TransactionDao
+import com.xyrospace.expensetracker.data.local.TransactionReferenceDao
+import com.xyrospace.expensetracker.data.local.TransactionRunner
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -30,6 +34,7 @@ object DatabaseModule {
             .addMigrations(
                 ExpenseTrackerDatabase.MIGRATION_1_2,
                 ExpenseTrackerDatabase.MIGRATION_2_3,
+                ExpenseTrackerDatabase.MIGRATION_3_4,
             )
             .addCallback(CategorySeedCallback())
             .build()
@@ -51,4 +56,17 @@ object DatabaseModule {
     @Provides
     fun provideMpesaReviewRecordDao(database: ExpenseTrackerDatabase): MpesaReviewRecordDao =
         database.mpesaReviewRecordDao()
+
+    @Provides
+    fun provideTransactionReferenceDao(database: ExpenseTrackerDatabase): TransactionReferenceDao =
+        database.transactionReferenceDao()
+
+    @Provides
+    fun providePendingReferenceDao(database: ExpenseTrackerDatabase): PendingReferenceDao =
+        database.pendingReferenceDao()
+
+    @Provides
+    @Singleton
+    fun provideTransactionRunner(database: ExpenseTrackerDatabase): TransactionRunner =
+        RoomTransactionRunner(database)
 }

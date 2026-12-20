@@ -133,6 +133,8 @@ object SmsAllowlist {
         "DTB",
         "Stanbic",
         "I&M Bank",
+        // Stage 7: Ziidi investment and withdrawal confirmations are sent by this exact ID.
+        "ZIDII",
     )
 
     fun defaultSenders(): List<AllowedSender> {
@@ -141,6 +143,19 @@ object SmsAllowlist {
             val sender = (SmsSenderId.validateSender(displayName) as? SmsSenderValidation.Valid)
                 ?.sender ?: return@mapNotNull null
             if (seen.add(sender.senderId)) sender else null
+        }
+    }
+
+    /**
+     * Senders added to the defaults after [revision]. Revision 1 is the Stage 5 set; revision 2
+     * adds `ZIDII`. Stored installs are upgraded by unioning these in, never by reseeding.
+     */
+    fun sendersIntroducedAfter(revision: Int): List<AllowedSender> {
+        val introduced = buildList {
+            if (revision < 2) add("ZIDII")
+        }
+        return introduced.mapNotNull { displayName ->
+            (SmsSenderId.validateSender(displayName) as? SmsSenderValidation.Valid)?.sender
         }
     }
 

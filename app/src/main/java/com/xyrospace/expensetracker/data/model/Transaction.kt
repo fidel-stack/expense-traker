@@ -29,6 +29,7 @@ import com.xyrospace.expensetracker.data.local.CategoryEntity
         Index(value = ["category"]),
         Index(value = ["transaction_code", "message_type"], unique = true),
         Index(value = ["legacy_id"], unique = true),
+        Index(value = ["merchant_key"]),
     ],
 )
 data class TransactionEntity(
@@ -53,6 +54,16 @@ data class TransactionEntity(
     @ColumnInfo(name = "reversed_at") val reversedAt: Long? = null,
     /** Transaction code carried by the reversal notice that reversed this record. */
     @ColumnInfo(name = "reversal_reference") val reversalReference: String? = null,
+    /**
+     * Currency the amount is denominated in, as an ISO 4217 code. Amounts are minor units of this
+     * currency, so a recurring-payment comparison can refuse to compare two different currencies.
+     */
+    @ColumnInfo(name = "currency", defaultValue = "'KES'") val currency: String = "KES",
+    /**
+     * Normalized merchant identity, kept apart from the display [recipient] so recurrence detection
+     * compares exact identities instead of fuzzy display text. Empty when not a merchant payment.
+     */
+    @ColumnInfo(name = "merchant_key", defaultValue = "''") val merchantKey: String = "",
 ) {
     init {
         require(amount >= 0) { "Transaction amounts must be non-negative minor units." }
@@ -67,6 +78,7 @@ data class TransactionEntity(
         require(reversedAt == null || status == TransactionStatus.REVERSED) {
             "Only a reversed transaction can carry a reversal timestamp."
         }
+        require(currency.length == 3) { "Currency must be an ISO 4217 code." }
     }
 
     val isReversed: Boolean get() = status == TransactionStatus.REVERSED
@@ -105,6 +117,9 @@ enum class TransactionSource(val storageValue: String) {
     MPESA("mpesa"),
     BANK("bank"),
     MANUAL("manual"),
+
+    /** A Ziidi investment confirmation sent by the `ZIDII` sender. */
+    ZIIDI("ziidi"),
 }
 
 /**
@@ -131,6 +146,25 @@ object MessageTypes {
     const val REVERSAL = "reversal"
     const val UNRECOGNIZED = "unrecognized"
 
+    /** M-Pesa to one of the user's own bank accounts. */
+    const val BANK_TRANSFER = "bank_transfer"
+
+    /** Bank to another person's M-Pesa wallet. */
+    const val BANK_MPESA_PAYMENT = "bank_mpesa_payment"
+
+    /** Bank bill or merchant payment made through the bank. */
+    const val BANK_BILL_PAYMENT = "bank_bill_payment"
+
+    /**
+     * A Ziidi investment. The M-Pesa `sent to ZIIDI` notice and the `ZIDII` confirmation describe
+     * the same event, so they deliberately share one message type: the composite external identity
+     * on `(transaction_code, message_type)` then makes the second notification a duplicate.
+     */
+    const val ZIIDI_INVESTMENT = "ziidi_investment"
+
+    /** A Ziidi withdrawal reported by the `ZIDII` sender. */
+    const val ZIIDI_WITHDRAWAL = "ziidi_withdrawal"
+
     val all: Set<String> = setOf(
         PERSON_SEND,
         MERCHANT_PAYMENT,
@@ -143,5 +177,10 @@ object MessageTypes {
         FULIZA_REPAYMENT,
         REVERSAL,
         UNRECOGNIZED,
+        BANK_TRANSFER,
+        BANK_MPESA_PAYMENT,
+        BANK_BILL_PAYMENT,
+        ZIIDI_INVESTMENT,
+        ZIIDI_WITHDRAWAL,
     )
 }

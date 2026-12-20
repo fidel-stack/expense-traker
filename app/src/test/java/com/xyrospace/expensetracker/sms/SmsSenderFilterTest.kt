@@ -29,16 +29,26 @@ class SmsSenderFilterTest {
     private fun matches(raw: String?): Boolean = SmsSenderFilter.isAllowed(raw, defaultSenders)
 
     @Test
-    fun defaultsContainSeventeenUniqueSenderIdentities() {
+    fun defaultsContainEighteenUniqueSenderIdentitiesIncludingZiidi() {
         val expected = setOf(
             "MPESA", "COOPBANK", "CO-OPBANK", "EQUITY BANK", "EQUITEL", "KCB", "KCB_BANK",
             "KCBBANK", "ABSA", "ABSA_BANK", "NCBA", "NCBABANK", "STANCHART", "FAMILYBANK",
-            "DTB", "STANBIC", "I&M BANK",
+            "DTB", "STANBIC", "I&M BANK", "ZIDII",
         )
 
-        assertEquals(17, defaultSenders.size)
+        assertEquals(18, defaultSenders.size)
         assertEquals(expected, defaultSenders.map { it.senderId }.toSet())
-        assertEquals(17, defaultSenders.map { it.senderId }.toSet().size)
+        assertEquals(18, defaultSenders.map { it.senderId }.toSet().size)
+    }
+
+    @Test
+    fun ziidiIsMatchedExactlyAndCaseInsensitively() {
+        assertTrue(SmsSenderFilter.isAllowed("zidii", defaultSenders))
+        // `ZIIDI` is the recipient name printed inside a body, not a sender identity.
+        assertFalse(SmsSenderFilter.isAllowed("ZIIDI", defaultSenders))
+        // Matching stays exact: no prefix or near-miss sender can pass.
+        assertFalse(SmsSenderFilter.isAllowed("ZIDII-ALERT", defaultSenders))
+        assertFalse(SmsSenderFilter.isAllowed("ZIDI", defaultSenders))
     }
 
     @Test
