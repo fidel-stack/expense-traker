@@ -96,6 +96,17 @@ interface TransactionDao {
     )
     suspend fun markReversed(id: Long, reversedAt: Long, reversalReference: String?): Int
 
+    /**
+     * Earlier payments to the same normalized merchant, used by recurrence detection.
+     * Only active expenses count: a reversed payment is not evidence of a subscription.
+     */
+    @Query(
+        """SELECT * FROM transactions
+           WHERE merchant_key = :merchantKey AND type = 'expense' AND status = 'active'
+           ORDER BY date DESC""",
+    )
+    suspend fun getActiveExpenseHistoryByMerchant(merchantKey: String): List<TransactionEntity>
+
     @Query("SELECT * FROM transactions ORDER BY date DESC, id DESC")
     fun observeAll(): Flow<List<TransactionEntity>>
 

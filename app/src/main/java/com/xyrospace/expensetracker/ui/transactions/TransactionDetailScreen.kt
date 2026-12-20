@@ -55,6 +55,13 @@ import java.util.Locale
 
 private val detailDateFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy 'at' HH:mm", Locale.getDefault())
 
+private fun referenceTypeLabel(referenceType: String): String = when (referenceType) {
+    "mpesa" -> "M-Pesa reference"
+    "bank" -> "Bank reference"
+    "ziidi" -> "Ziidi reference"
+    else -> "Reference"
+}
+
 @Composable
 fun TransactionDetailScreen(
     onNavigateBack: () -> Unit,
@@ -161,6 +168,22 @@ fun TransactionDetailContent(
                             }
                             HorizontalDivider(Modifier.padding(vertical = 10.dp))
                             DetailRow("Source") { Text(transactionSourceLabel(transaction.source)) }
+                            transactionKindLabel(transaction)?.let { kind ->
+                                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                                DetailRow("Movement") {
+                                    Text(kind, modifier = Modifier.testTag("detail_kind"))
+                                }
+                            }
+                            if (transaction.needsReview) {
+                                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                                DetailRow("Review") {
+                                    Text(
+                                        text = "Needs review — edit the category to confirm it.",
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.testTag("detail_needs_review"),
+                                    )
+                                }
+                            }
                             HorizontalDivider(Modifier.padding(vertical = 10.dp))
                             DetailRow("Fee") {
                                 Column {
@@ -216,6 +239,17 @@ fun TransactionDetailContent(
                             transaction.transactionCode?.let { code ->
                                 HorizontalDivider(Modifier.padding(vertical = 10.dp))
                                 DetailRow("Reference") { Text(code) }
+                            }
+                            // Supporting references from other providers, for example the bank
+                            // reference behind an M-Pesa-to-bank transfer.
+                            state.references.forEach { reference ->
+                                HorizontalDivider(Modifier.padding(vertical = 10.dp))
+                                DetailRow(referenceTypeLabel(reference.referenceType)) {
+                                    Text(
+                                        text = reference.referenceValue,
+                                        modifier = Modifier.testTag("detail_reference_${reference.id}"),
+                                    )
+                                }
                             }
                         }
                     }

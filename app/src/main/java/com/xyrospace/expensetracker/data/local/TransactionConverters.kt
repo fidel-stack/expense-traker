@@ -29,4 +29,25 @@ class TransactionConverters {
     fun stringToTransactionStatus(value: String): TransactionStatus =
         TransactionStatus.entries.firstOrNull { it.storageValue == value }
             ?: error("Unknown transaction status: $value")
+
+    /**
+     * Review enums are stored by their documented storage value. Room's implicit enum converter
+     * writes the Kotlin name instead, which would never match the documented SQL (
+     * `WHERE status = 'open'`), so the mapping is explicit here.
+     */
+    @TypeConverter
+    fun reviewReasonToString(value: ReviewReason): String = value.storageValue
+
+    @TypeConverter
+    fun stringToReviewReason(value: String): ReviewReason =
+        ReviewReason.entries.firstOrNull { it.storageValue == value }
+            ?: error("Unknown review reason: $value")
+
+    @TypeConverter
+    fun reviewStatusToString(value: ReviewStatus): String = value.storageValue
+
+    @TypeConverter
+    fun stringToReviewStatus(value: String): ReviewStatus =
+        ReviewStatus.entries.firstOrNull { it.storageValue == value }
+            ?: error("Unknown review status: $value")
 }

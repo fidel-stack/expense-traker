@@ -46,6 +46,9 @@ class SettingsScreenTest {
 
     private fun show(
         state: SettingsUiState,
+        // Read inside composition, so a test that edits the dialog input sees it recompose. A fixed
+        // value would leave the field empty and let the keyboard sync that blank back over the text.
+        addSenderInput: (() -> String)? = null,
         onMonitoringToggled: (Boolean) -> Unit = {},
         onAddSenderClick: () -> Unit = {},
         onAddSenderInputChange: (String) -> Unit = {},
@@ -59,7 +62,9 @@ class SettingsScreenTest {
         composeRule.setContent {
             ExpenseTrackerTheme {
                 SettingsContent(
-                    state = state,
+                    state = addSenderInput
+                        ?.let { state.copy(addSenderDialog = AddSenderDialogState(it())) }
+                        ?: state,
                     onMonitoringToggled = onMonitoringToggled,
                     onPrivacyDisclosureAccepted = {},
                     onPrivacyDisclosureDismissed = {},
@@ -108,7 +113,8 @@ class SettingsScreenTest {
         var input by mutableStateOf("")
         var confirmed = false
         show(
-            state = state(addSenderDialog = AddSenderDialogState(input)),
+            state = state(),
+            addSenderInput = { input },
             onAddSenderInputChange = { input = it },
             onAddSenderConfirm = { confirmed = true },
         )

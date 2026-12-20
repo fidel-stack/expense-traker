@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xyrospace.expensetracker.data.local.CategoryEntity
+import com.xyrospace.expensetracker.data.local.TransactionReferenceDao
+import com.xyrospace.expensetracker.data.local.TransactionReferenceEntity
 import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.model.TransactionType
 import com.xyrospace.expensetracker.data.repository.CategoryRepository
@@ -24,6 +26,8 @@ import kotlinx.coroutines.launch
 data class TransactionDetailUiState(
     val transaction: TransactionEntity? = null,
     val categories: List<CategoryEntity> = emptyList(),
+    /** Additional provider references attached by cross-source reconciliation. */
+    val references: List<TransactionReferenceEntity> = emptyList(),
     val isLoading: Boolean = true,
     val isDeleting: Boolean = false,
     val deleted: Boolean = false,
@@ -39,6 +43,7 @@ data class TransactionDetailUiState(
 class TransactionDetailViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
     categoryRepository: CategoryRepository,
+    referenceDao: TransactionReferenceDao,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -76,11 +81,13 @@ class TransactionDetailViewModel @Inject constructor(
     val uiState: StateFlow<TransactionDetailUiState> = combine(
         record,
         categoryRepository.observeAll(),
+        referenceDao.observeForTransaction(transactionId),
         actions,
-    ) { recordState, categories, actionState ->
+    ) { recordState, categories, references, actionState ->
         TransactionDetailUiState(
             transaction = recordState.transaction,
             categories = categories,
+            references = references,
             isLoading = recordState.isLoading,
             isDeleting = actionState.isDeleting,
             deleted = actionState.deleted,
