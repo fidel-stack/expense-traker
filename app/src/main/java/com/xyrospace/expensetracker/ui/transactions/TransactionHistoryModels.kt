@@ -1,7 +1,7 @@
 package com.xyrospace.expensetracker.ui.transactions
 
 import com.xyrospace.expensetracker.data.local.ReviewReason
-import com.xyrospace.expensetracker.data.model.HOME_CURRENCY
+import com.xyrospace.expensetracker.data.model.DEFAULT_CURRENCY
 import com.xyrospace.expensetracker.data.model.MessageTypes
 import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.model.TransactionSource
@@ -126,7 +126,7 @@ fun formatTransactionTime(epochMillis: Long, zoneId: ZoneId = ZoneId.systemDefau
 fun formatHistoryAmount(
     type: TransactionType,
     amountMinor: Long,
-    currency: String = HOME_CURRENCY,
+    currency: String = DEFAULT_CURRENCY,
 ): String = when (type) {
     TransactionType.EXPENSE -> "−${formatMoney(amountMinor, currency)}"
     TransactionType.INCOME -> formatMoney(amountMinor, currency, showSign = true)

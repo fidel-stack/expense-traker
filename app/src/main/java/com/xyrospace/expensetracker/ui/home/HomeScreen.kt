@@ -122,10 +122,11 @@ fun HomeDashboardContent(
                 income = state.incomeMinor,
                 expenses = state.expensesMinor,
                 net = state.netIncomeMinor,
+                currency = state.currency,
             )
         }
         if (state.otherCurrencies.isNotEmpty()) {
-            item { OtherCurrenciesCard(state.otherCurrencies) }
+            item { OtherCurrenciesCard(state.otherCurrencies, state.currency) }
         }
         if (state.uncategorizedReviewCount > 0) {
             item { ReviewBanner(state.uncategorizedReviewCount) }
@@ -136,6 +137,7 @@ fun HomeDashboardContent(
             SpendingDonut(
                 categories = state.categorySpending,
                 totalExpenses = state.expensesMinor,
+                currency = state.currency,
             )
         }
         if (state.categorySpending.isNotEmpty()) {
@@ -143,7 +145,7 @@ fun HomeDashboardContent(
             // Keys are namespaced: a category id and a transaction id can both be 1, and raw
             // ids in one LazyColumn would collide at runtime.
             items(state.categorySpending, key = { "category-${it.category.id}" }) { spending ->
-                CategorySpendingRow(spending)
+                CategorySpendingRow(spending, state.currency)
             }
         }
         item {
@@ -216,16 +218,16 @@ private fun MonthSelector(
 }
 
 @Composable
-private fun SummaryCards(income: Long, expenses: Long, net: Long) {
+private fun SummaryCards(income: Long, expenses: Long, net: Long, currency: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        SummaryCard("Net income", net, Modifier.weight(1f), kind = SummaryKind.NET)
-        SummaryCard("Income", income, Modifier.weight(1f), kind = SummaryKind.INCOME)
-        SummaryCard("Expenses", expenses, Modifier.weight(1f), kind = SummaryKind.EXPENSE)
+        SummaryCard("Net income", net, currency, Modifier.weight(1f), kind = SummaryKind.NET)
+        SummaryCard("Income", income, currency, Modifier.weight(1f), kind = SummaryKind.INCOME)
+        SummaryCard("Expenses", expenses, currency, Modifier.weight(1f), kind = SummaryKind.EXPENSE)
     }
 }
 
 @Composable
-private fun OtherCurrenciesCard(totals: List<OtherCurrencyTotal>) {
+private fun OtherCurrenciesCard(totals: List<OtherCurrencyTotal>, mainCurrency: String) {
     Card(
         modifier = Modifier.fillMaxWidth().testTag("home_other_currencies"),
         shape = RoundedCornerShape(18.dp),
@@ -250,7 +252,7 @@ private fun OtherCurrenciesCard(totals: List<OtherCurrencyTotal>) {
                 }
             }
             Text(
-                "Not included in the KES totals or the breakdown.",
+                "Not included in the $mainCurrency totals or the breakdown.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -261,7 +263,13 @@ private fun OtherCurrenciesCard(totals: List<OtherCurrencyTotal>) {
 private enum class SummaryKind { NET, INCOME, EXPENSE }
 
 @Composable
-private fun SummaryCard(label: String, amount: Long, modifier: Modifier, kind: SummaryKind) {
+private fun SummaryCard(
+    label: String,
+    amount: Long,
+    currency: String,
+    modifier: Modifier,
+    kind: SummaryKind,
+) {
     val amountColor = when {
         kind != SummaryKind.NET -> MaterialTheme.colorScheme.onSurface
         amount > 0L -> Color(0xFF2E7D32)
@@ -283,7 +291,7 @@ private fun SummaryCard(label: String, amount: Long, modifier: Modifier, kind: S
             Spacer(Modifier.height(8.dp))
             Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                formatKes(amount, showSign = kind == SummaryKind.NET),
+                formatMoney(amount, currency, showSign = kind == SummaryKind.NET),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = amountColor,
@@ -317,7 +325,11 @@ private fun ReviewBanner(count: Int) {
 }
 
 @Composable
-private fun SpendingDonut(categories: List<DashboardCategorySpending>, totalExpenses: Long) {
+private fun SpendingDonut(
+    categories: List<DashboardCategorySpending>,
+    totalExpenses: Long,
+    currency: String,
+) {
     val distribution = if (categories.isEmpty()) "No expense spending this month" else categories.joinToString {
         "${it.category.name}: ${formatPercentage(it.percentageBasisPoints)}"
     }
@@ -368,13 +380,13 @@ private fun SpendingDonut(categories: List<DashboardCategorySpending>, totalExpe
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Total expenses", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(formatKes(totalExpenses), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(formatMoney(totalExpenses, currency), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
     }
 }
 
 @Composable
-private fun CategorySpendingRow(spending: DashboardCategorySpending) {
+private fun CategorySpendingRow(spending: DashboardCategorySpending, currency: String) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -385,7 +397,7 @@ private fun CategorySpendingRow(spending: DashboardCategorySpending) {
             Text(spending.category.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(formatPercentage(spending.percentageBasisPoints), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text(formatKes(spending.amountMinor), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Text(formatMoney(spending.amountMinor, currency), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
     }
 }
 

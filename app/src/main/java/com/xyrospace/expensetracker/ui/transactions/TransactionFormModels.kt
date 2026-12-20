@@ -2,7 +2,7 @@ package com.xyrospace.expensetracker.ui.transactions
 
 import com.xyrospace.expensetracker.data.categorization.MerchantCategoryResolver
 import com.xyrospace.expensetracker.data.local.CategoryEntity
-import com.xyrospace.expensetracker.data.model.HOME_CURRENCY
+import com.xyrospace.expensetracker.data.model.DEFAULT_CURRENCY
 import com.xyrospace.expensetracker.data.model.MessageTypes
 import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.model.TransactionSource
@@ -79,6 +79,8 @@ data class TransactionFormState(
     /** The type to return to when choosing `Self transfer` is undone by choosing another category. */
     val typeBeforeSelfTransfer: TransactionType? = null,
     val categories: List<CategoryEntity> = emptyList(),
+    /** The currency chosen in Settings, used for new manual entries. */
+    val mainCurrency: String = DEFAULT_CURRENCY,
     val errors: TransactionFormErrors = TransactionFormErrors(),
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
@@ -90,8 +92,8 @@ data class TransactionFormState(
 
     val isAskingAboutRule: Boolean get() = ruleQuestion != null
 
-    /** An edited record keeps its own currency; new manual entries use the home currency. */
-    val currency: String get() = existing?.currency ?: HOME_CURRENCY
+    /** An edited record keeps its own currency; new manual entries use the main one. */
+    val currency: String get() = existing?.currency ?: mainCurrency
 
     /** Who a saved rule would apply to, or null when no useful rule can be made. */
     val ruleRecipient: String?
@@ -226,6 +228,7 @@ fun buildNewTransaction(
     needsReview = computeNeedsReview(state.type, categoryName),
     description = state.note.trim(),
     createdTimestamp = nowMillis,
+    currency = state.currency,
 )
 
 fun buildEditedTransaction(

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xyrospace.expensetracker.data.local.TransactionRunner
 import com.xyrospace.expensetracker.data.model.TransactionType
+import com.xyrospace.expensetracker.data.preferences.CurrencyRepository
 import com.xyrospace.expensetracker.data.repository.CategoryRepository
 import com.xyrospace.expensetracker.data.repository.RecipientRuleRepository
 import com.xyrospace.expensetracker.data.repository.TransactionRepository
@@ -33,6 +34,7 @@ class AddTransactionViewModel @Inject constructor(
     private val recipientRuleRepository: RecipientRuleRepository,
     private val transactionRunner: TransactionRunner,
     private val categoryPrompt: CategoryPrompt,
+    private val currencyRepository: CurrencyRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -49,6 +51,7 @@ class AddTransactionViewModel @Inject constructor(
 
     init {
         observeCategories()
+        observeCurrency()
         editingId?.let(::loadTransaction)
     }
 
@@ -70,6 +73,14 @@ class AddTransactionViewModel @Inject constructor(
                         state.copy(categories = categories, category = selected)
                     }
                 }
+        }
+    }
+
+    private fun observeCurrency() {
+        viewModelScope.launch {
+            currencyRepository.currency.collect { currency ->
+                _uiState.update { it.copy(mainCurrency = currency) }
+            }
         }
     }
 

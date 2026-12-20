@@ -5,6 +5,9 @@
     <!-- Local notifications only: asks for a category when a new transaction has none. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Optional fingerprint unlock. The app only learns whether Android accepted it. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <application
         android:name=".ExpenseTrackerApplication"
         android:allowBackup="false"
