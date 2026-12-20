@@ -72,6 +72,26 @@ class HomeDashboardTest {
     }
 
     @Test
+    fun otherCurrenciesAreShownBesideTheKesTotals() {
+        composeRule.setContent {
+            ExpenseTrackerTheme {
+                HomeDashboardContent(
+                    state = HomeDashboardUiState(
+                        expensesMinor = 100_000L,
+                        otherCurrencies = listOf(OtherCurrencyTotal("USD", 0L, 6_865L)),
+                        isLoading = false,
+                    ),
+                    onPreviousMonth = {},
+                    onNextMonth = {},
+                    onViewAll = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("home_other_currencies").assertExists()
+        composeRule.onNodeWithText("USD\u00A068.65 spent").assertExists()
+    }
+
+    @Test
     fun viewAllNavigatesToExistingHistoryTab() {
         composeRule.setContent {
             ExpenseTrackerTheme { ExpenseTrackerApp() }

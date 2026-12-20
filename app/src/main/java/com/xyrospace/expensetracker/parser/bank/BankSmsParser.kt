@@ -39,6 +39,9 @@ class BankSmsParser @Inject constructor() {
         // message can carry a `never share your PIN` banner or a `pay bills on our app` line, and
         // those must not suppress a real transaction.
 
+        // 0. A payment that did not go through moved no money, whatever amount it quotes.
+        if (FAILED_PAYMENT.containsMatchIn(text)) return BankParseResult.NonFinancial
+
         // 1. Co-operative Bank confirmation of an M-Pesa-to-bank transfer.
         parseTransferConfirmation(text, receivedAtMillis, zoneId)?.let { return it }
 
@@ -48,7 +51,11 @@ class BankSmsParser @Inject constructor() {
         // 3. Co-operative Bank bill or merchant payment.
         parseBillPayment(text, zoneId)?.let { return it }
 
-        // 4. Clearly financial but not a supported template: keep only what is unambiguous.
+        // 4. Successful card payment.
+        parseCardPayment(text, zoneId)?.let { return it }
+
+        // 5. Clearly financial but not a supported template: keep only what is unambiguous.
+        if (isUnsupportedCardEvent(text)) return unrecognized(text, receivedAtMillis, zoneId)
         if (isNoise(text)) return BankParseResult.NonFinancial
         if (looksFinancial(text)) return unrecognized(text, receivedAtMillis, zoneId)
         return BankParseResult.NonFinancial
@@ -157,7 +164,55 @@ class BankSmsParser @Inject constructor() {
     }
 
     // ---------------------------------------------------------------------------------------------
-    // 4. Financial but unsupported
+    // 4. Card payment
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * `Card PAYMENT transaction dated 26-OCT-2026 11:25:56 of USD 45.45  SHOP#123>480-555 US Was Successful.`
+     *
+     * The amount keeps its original currency and is never converted. The notice carries no
+     * reference, so none is invented: the caller recognises a redelivery by merchant and time.
+     */
+    private fun parseCardPayment(text: String, zoneId: ZoneId): BankParseResult? {
+        val match = CARD_PAYMENT.find(text) ?: return null
+        val timestamp = BankDateParser.parse(match.groupValues[1], match.groupValues[2], zoneId)
+            ?: return null
+        val amount = MpesaAmountParser.fromGroup(match.groupValues[4]) ?: return null
+        val merchant = cardMerchant(match.groupValues[5])
+        return BankParseResult.Transaction(
+            BankTransactionDraft(
+                messageType = MessageTypes.CARD_PAYMENT,
+                type = TransactionType.EXPENSE,
+                amountCents = amount,
+                recipient = merchant,
+                merchantKey = MerchantIdentity.normalize(merchant.orEmpty()),
+                transactionCode = null,
+                timestampMillis = timestamp,
+                needsReview = merchant == null,
+                currency = match.groupValues[3],
+            ),
+        )
+    }
+
+    /**
+     * The merchant name without its location (everything after `>`) or order numbers. An order
+     * number changes on every payment, so keeping it would give one merchant many identities.
+     */
+    private fun cardMerchant(raw: String): String? = cleanLabel(
+        raw.substringBefore('>')
+            .replace(ORDER_NUMBER, " ")
+            .replace(DIGIT_RUN, " ")
+            .replace(Regex("""\s+"""), " "),
+    ).takeIf { label -> label.any { it.isLetterOrDigit() } }
+
+    /** A priced card event in wording that is not supported. One-time codes are not events. */
+    private fun isUnsupportedCardEvent(text: String): Boolean =
+        CARD_EVENT.containsMatchIn(text) &&
+            !OTP_WORDING.containsMatchIn(text) &&
+            !PROMOTIONAL.containsMatchIn(text)
+
+    // ---------------------------------------------------------------------------------------------
+    // 5. Financial but unsupported
     // ---------------------------------------------------------------------------------------------
 
     /**
@@ -266,6 +321,28 @@ class BankSmsParser @Inject constructor() {
             RegexOption.IGNORE_CASE,
         )
 
+        private val CARD_PAYMENT = Regex(
+            """Card\s+PAYMENT\s+transaction\s+dated\s+(\d{1,2}-[A-Z]{3}-\d{4})\s+""" +
+                """(\d{1,2}:\d{2}:\d{2})\s+of\s+((?-i:[A-Z]{3}))\s*($AMOUNT)\s+(.+?)\s+""" +
+                """Was\s+Successful\b""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
+
+        /** `Purchase of … was unsuccessful` and `your transaction of … was declined`. */
+        private val FAILED_PAYMENT = Regex(
+            """\b(?:purchase|transaction)\b.{0,300}?\bwas\s+""" +
+                """(?:unsuccessful|not\s+successful|declined)\b""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
+
+        private val CARD_EVENT = Regex(
+            """\b(?:(?:purchase|transaction)\s+of|card\s+\w+\s+transaction\b.{0,60}?\bof)\s+""" +
+                """(?-i:[A-Z]{3})\s*\d""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+        )
+
+        private val ORDER_NUMBER = Regex("""#\S*\d\S*""")
+
         /** M-Pesa and Ziidi codes are ten alphanumeric characters. */
         private val MPESA_REFERENCE = Regex(
             """MPESA\s*Ref\.?\s*:?\s*([A-Za-z0-9]{10})\b""",
@@ -298,7 +375,7 @@ class BankSmsParser @Inject constructor() {
         private val MENTIONS_BALANCE = Regex("""\b(?:balance|limit)\b""", RegexOption.IGNORE_CASE)
 
         private val OTP_WORDING = Regex(
-            """\b(?:OTP|one[\s-]?time[\s-]?pin|verification code|PIN)\b""",
+            """\b(?:OTP|one[\s-]?time[\s-]?(?:pin|password|passcode)|verification code|PIN)\b""",
             RegexOption.IGNORE_CASE,
         )
 

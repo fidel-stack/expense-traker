@@ -1,6 +1,7 @@
 package com.xyrospace.expensetracker.ui.navigation
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import com.xyrospace.expensetracker.HiltTestActivity
@@ -36,8 +37,10 @@ class ExpenseTrackerNavigationTest {
         listOf("home", "history", "add", "reports", "settings").forEach { route ->
             composeRule.onNodeWithTag("tab_$route").fetchSemanticsNode()
             composeRule.onNodeWithTag("tab_$route").performClick()
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("screen_$route").fetchSemanticsNode()
+            // The destination is published through a flow, so it can arrive after Compose is idle.
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithTag("screen_$route").fetchSemanticsNodes().size == 1
+            }
         }
     }
 }

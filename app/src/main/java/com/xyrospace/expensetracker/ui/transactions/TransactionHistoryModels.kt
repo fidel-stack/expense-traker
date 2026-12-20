@@ -1,12 +1,13 @@
 package com.xyrospace.expensetracker.ui.transactions
 
 import com.xyrospace.expensetracker.data.local.ReviewReason
+import com.xyrospace.expensetracker.data.model.HOME_CURRENCY
 import com.xyrospace.expensetracker.data.model.MessageTypes
 import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.model.TransactionSource
 import com.xyrospace.expensetracker.data.model.TransactionStatus
 import com.xyrospace.expensetracker.data.model.TransactionType
-import com.xyrospace.expensetracker.ui.home.formatKes
+import com.xyrospace.expensetracker.ui.home.formatMoney
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -122,10 +123,14 @@ fun formatTransactionTime(epochMillis: Long, zoneId: ZoneId = ZoneId.systemDefau
     timeFormatter.withZone(zoneId).format(Instant.ofEpochMilli(epochMillis))
 
 /** Expressions keep their sign, income is marked `+`, transfers stay neutral. */
-fun formatHistoryAmount(type: TransactionType, amountMinor: Long): String = when (type) {
-    TransactionType.EXPENSE -> "−${formatKes(amountMinor)}"
-    TransactionType.INCOME -> formatKes(amountMinor, showSign = true)
-    TransactionType.TRANSFER -> formatKes(amountMinor)
+fun formatHistoryAmount(
+    type: TransactionType,
+    amountMinor: Long,
+    currency: String = HOME_CURRENCY,
+): String = when (type) {
+    TransactionType.EXPENSE -> "−${formatMoney(amountMinor, currency)}"
+    TransactionType.INCOME -> formatMoney(amountMinor, currency, showSign = true)
+    TransactionType.TRANSFER -> formatMoney(amountMinor, currency)
 }
 
 fun transactionTypeLabel(type: TransactionType): String = when (type) {
@@ -150,6 +155,7 @@ fun transactionKindLabel(transaction: TransactionEntity): String? = when (transa
     MessageTypes.BANK_TRANSFER -> "Bank transfer"
     MessageTypes.BANK_MPESA_PAYMENT -> "Bank payment"
     MessageTypes.BANK_BILL_PAYMENT -> "Bank bill payment"
+    MessageTypes.CARD_PAYMENT -> "Card payment"
     MessageTypes.ZIIDI_INVESTMENT -> "Ziidi investment"
     MessageTypes.ZIIDI_WITHDRAWAL -> "Ziidi withdrawal"
     else -> null
@@ -186,8 +192,8 @@ fun displayedPrincipalCents(transaction: TransactionEntity): Long =
 fun feeCaption(transaction: TransactionEntity): String? = when {
     transaction.feeAmountCents <= 0L -> null
     transaction.hasAmbiguousReversalFee ->
-        "Fee ${formatKes(transaction.feeAmountCents)} · unconfirmed"
-    else -> "Fee ${formatKes(transaction.feeAmountCents)}"
+        "Fee ${formatMoney(transaction.feeAmountCents, transaction.currency)} · unconfirmed"
+    else -> "Fee ${formatMoney(transaction.feeAmountCents, transaction.currency)}"
 }
 
 /** True when this record can be corrected from transfer to income in the details screen. */

@@ -22,7 +22,7 @@ data class MerchantCategory(val name: String, val needsReview: Boolean)
  *
  *  1. a saved recipient rule — the user's own decision always wins;
  *  2. a configured subscription keyword;
- *  3. recurrence detection against the same merchant's earlier payments;
+ *  3. recurrence detection against the same merchant's earlier payments of the same kind;
  *  4. `Uncategorized`, flagged for review.
  *
  * Recurrence is only a heuristic, so it always requires review. Detection compares the normalized
@@ -42,6 +42,7 @@ class MerchantCategoryResolver @Inject constructor(
         amountCents: Long,
         currency: String,
         occurredAtMillis: Long,
+        messageType: String,
     ): MerchantCategory {
         // 1. Saved recipient rule.
         findRule(merchantKey, displayName)?.let { rule ->
@@ -57,7 +58,7 @@ class MerchantCategoryResolver @Inject constructor(
         }
 
         // 3. Recurrence heuristic over the same merchant's earlier, still-active payments.
-        if (isRecurring(merchantKey, amountCents, currency, occurredAtMillis)) {
+        if (isRecurring(merchantKey, amountCents, currency, occurredAtMillis, messageType)) {
             return categorized(SUBSCRIPTIONS, needsReview = true)
         }
 
@@ -71,9 +72,10 @@ class MerchantCategoryResolver @Inject constructor(
         amountCents: Long,
         currency: String,
         occurredAtMillis: Long,
+        messageType: String,
     ): Boolean {
         if (merchantKey.isBlank()) return false
-        val history = transactionDao.getActiveExpenseHistoryByMerchant(merchantKey)
+        val history = transactionDao.getActiveExpenseHistoryByMerchant(merchantKey, messageType)
         return history.any { previous ->
             previous.currency.equals(currency, ignoreCase = true) &&
                 withinAmountTolerance(previous.amount, amountCents) &&

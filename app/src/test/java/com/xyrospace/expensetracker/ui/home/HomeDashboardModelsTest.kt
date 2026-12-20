@@ -2,6 +2,7 @@ package com.xyrospace.expensetracker.ui.home
 
 import com.xyrospace.expensetracker.data.local.CategoryEntity
 import com.xyrospace.expensetracker.data.local.CategoryExpenseRow
+import com.xyrospace.expensetracker.data.local.MonthlyAmountRow
 import java.time.YearMonth
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
@@ -39,6 +40,28 @@ class HomeDashboardModelsTest {
         assertEquals("KES 123.45", formatKes(12_345L))
         assertEquals("−KES 123.45", formatKes(-12_345L))
         assertEquals("+KES 123.45", formatKes(12_345L, showSign = true))
+    }
+
+    @Test
+    fun otherCurrenciesAreTotalledSeparatelyAndNeverIncludeKes() {
+        val totals = otherCurrencyTotals(
+            listOf(
+                MonthlyAmountRow("expense", "Food", "KES", 100_000L),
+                MonthlyAmountRow("expense", "Subscriptions", "USD", 4_545L),
+                MonthlyAmountRow("expense", "Uncategorized", "USD", 2_320L),
+                MonthlyAmountRow("income", "Salary", "USD", 1_000L),
+                MonthlyAmountRow("expense", "Food", "EUR", 500L),
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                OtherCurrencyTotal("EUR", incomeMinor = 0L, expensesMinor = 500L),
+                OtherCurrencyTotal("USD", incomeMinor = 1_000L, expensesMinor = 6_865L),
+            ),
+            totals,
+        )
+        assertEquals("USD\u00A068.65", formatMoney(6_865L, "USD"))
     }
 
     @Test

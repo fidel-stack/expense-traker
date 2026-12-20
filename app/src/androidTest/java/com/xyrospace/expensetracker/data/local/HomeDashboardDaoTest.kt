@@ -71,6 +71,28 @@ class HomeDashboardDaoTest {
         )
     }
 
+    @Test
+    fun monthlyAmountsAndFeesAreNeverSummedAcrossCurrencies() = runBlocking {
+        dao.insert(transaction(1_000L, TransactionType.EXPENSE, "Food", 10L).copy(feeAmountCents = 30L))
+        dao.insert(transaction(2_000L, TransactionType.EXPENSE, "Food", 20L))
+        dao.insert(
+            transaction(4_545L, TransactionType.EXPENSE, "Food", 30L)
+                .copy(currency = "USD", feeAmountCents = 5L),
+        )
+
+        val rows = dao.observeMonthlyAmountsByTypeAndCategory(0L, 100L).first()
+
+        assertEquals(
+            setOf(
+                MonthlyAmountRow("expense", "Food", "KES", 3_000L),
+                MonthlyAmountRow("expense", "Food", "USD", 4_545L),
+                MonthlyAmountRow("expense", "Fees and charges", "KES", 30L),
+                MonthlyAmountRow("expense", "Fees and charges", "USD", 5L),
+            ),
+            rows.toSet(),
+        )
+    }
+
     private fun transaction(
         amount: Long,
         type: TransactionType,
