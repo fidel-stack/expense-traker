@@ -2,6 +2,7 @@ package com.xyrospace.expensetracker.parser.mpesa
 
 import com.xyrospace.expensetracker.data.model.MessageTypes
 import com.xyrospace.expensetracker.data.model.TransactionType
+import com.xyrospace.expensetracker.parser.bank.BankTransferServices
 import java.time.ZoneId
 import java.util.Locale
 import javax.inject.Inject
@@ -62,7 +63,12 @@ class MpesaParser @Inject constructor() {
         parseCashDeposit(remainder, code, zoneId)?.let { return it }
         parseAirtime(remainder, code, zoneId)?.let { return it }
         parseMerchant(remainder, code, zoneId)?.let { return it }
+        // A bank transfer shares the `sent to … for account …` shape with a PayBill, so the
+        // service name is what decides between them and it has to be checked first.
+        parseBankTransfer(remainder, code, zoneId)?.let { return it }
         parsePaybill(remainder, code, zoneId)?.let { return it }
+        // Likewise `sent to ZIIDI` would otherwise look like an ordinary person-to-person payment.
+        parseZiidiInvestment(remainder, code, zoneId)?.let { return it }
         parsePersonSend(remainder, code, zoneId)?.let { return it }
         parseMoneyReceived(remainder, code, zoneId)?.let { return it }
 
@@ -289,6 +295,71 @@ class MpesaParser @Inject constructor() {
     }
 
     // ---------------------------------------------------------------------------------------------
+    // 8b. M-Pesa to the user's own bank account
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * `Ksh50.00 sent to Co-operative Bank Money Transfer for account 0110***001 on …`.
+     *
+     * Money leaving M-Pesa for the user's own bank account changes where it is held, so it is a
+     * transfer: it stays visible in History but never moves income or expense totals. Only a
+     * recognised bank-transfer service qualifies, so a merchant whose name merely contains
+     * `Bank` still falls through to the PayBill or person parser. The account number is never
+     * captured — the recipient is the bank itself.
+     */
+    private fun parseBankTransfer(
+        remainder: String,
+        code: String,
+        zoneId: ZoneId,
+    ): MpesaParseResult? {
+        val match = MpesaPatterns.PAYBILL.find(remainder) ?: return null
+        val bank = BankTransferServices.canonicalRecipient(match.groupValues[2]) ?: return null
+        val timestamp = MpesaDateParser.parse(match.groupValues[4], match.groupValues[5], zoneId)
+            ?: return null
+        val amount = MpesaAmountParser.fromGroup(match.groupValues[1]) ?: return null
+        return transaction(
+            messageType = MessageTypes.BANK_TRANSFER,
+            type = TransactionType.TRANSFER,
+            amountCents = amount,
+            feeCents = transactionFee(remainder),
+            recipient = bank,
+            code = code,
+            timestampMillis = timestamp,
+        )
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // 8c. Ziidi automatic investment
+    // ---------------------------------------------------------------------------------------------
+
+    /**
+     * `Ksh18.00 sent to ZIIDI on 8/12/26 at 1:16 PM` — the Auto Invest confirmation.
+     *
+     * It is a transfer into an investment, never an expense, and it is a separate financial event
+     * from the bill payment that triggered it: the two are never combined or reclassified.
+     */
+    private fun parseZiidiInvestment(
+        remainder: String,
+        code: String,
+        zoneId: ZoneId,
+    ): MpesaParseResult? {
+        val match = MpesaPatterns.PERSON_SEND.find(remainder) ?: return null
+        if (!cleanLabel(match.groupValues[2]).equals(ZIIDI_RECIPIENT, ignoreCase = true)) return null
+        val timestamp = MpesaDateParser.parse(match.groupValues[3], match.groupValues[4], zoneId)
+            ?: return null
+        val amount = MpesaAmountParser.fromGroup(match.groupValues[1]) ?: return null
+        return transaction(
+            messageType = MessageTypes.ZIIDI_INVESTMENT,
+            type = TransactionType.TRANSFER,
+            amountCents = amount,
+            feeCents = transactionFee(remainder),
+            recipient = ZIIDI_RECIPIENT,
+            code = code,
+            timestampMillis = timestamp,
+        )
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // 9. Person-to-person payment
     // ---------------------------------------------------------------------------------------------
 
@@ -458,6 +529,12 @@ class MpesaParser @Inject constructor() {
         const val AIRTIME_RECIPIENT = "Airtime"
         const val FULIZA_REPAYMENT_RECIPIENT = "Fuliza repayment"
         const val ACCOUNT_SEPARATOR = " \u2014 "
+
+        /**
+         * The `ZIIDI` investment product. Distinct from the `ZIDII` sender ID: one is a name printed
+         * inside an M-Pesa body, the other is the SMS sender identity.
+         */
+        const val ZIIDI_RECIPIENT = "ZIIDI"
 
         private const val MASKING_CHARACTER = '*'
         private val WHITESPACE = Regex("""\s+""")

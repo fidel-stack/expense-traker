@@ -452,7 +452,12 @@ private fun TransactionRow(
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = transaction.category,
+                    // The kind label makes a bank transfer or a Ziidi movement recognisable at a
+                    // glance; it is built from the stored message type, never from message text.
+                    text = listOfNotNull(
+                        transactionKindLabel(transaction),
+                        transaction.category,
+                    ).distinct().joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -534,8 +539,9 @@ private fun ReviewSection(
             Text("Needs review", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "These M-Pesa notices were not recognised. They are excluded from your " +
-                    "totals until you resolve them, and no message text is ever stored.",
+                text = "These M-Pesa and bank notices were not recognised, or two providers " +
+                    "disagreed about the same movement. They are excluded from your totals until " +
+                    "you resolve them, and no message text is ever stored.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -578,6 +584,8 @@ private fun ReviewSection(
                         )
                         Text(
                             text = buildString {
+                                append(reviewReasonLabel(record.reason))
+                                append(" · ")
                                 append(if (record.amountCents != null) {
                                     formatKes(record.amountCents)
                                 } else {

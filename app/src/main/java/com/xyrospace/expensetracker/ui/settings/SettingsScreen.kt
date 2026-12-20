@@ -108,6 +108,13 @@ fun SettingsScreen(
         onRemoveSenderClick = viewModel::onRemoveSenderClick,
         onRemoveSenderConfirm = viewModel::confirmRemoveSender,
         onRemoveSenderDismiss = viewModel::dismissRemoveSenderDialog,
+        onAddKeywordClick = viewModel::onAddKeywordClick,
+        onAddKeywordInputChange = viewModel::onAddKeywordInputChange,
+        onAddKeywordConfirm = viewModel::confirmAddKeyword,
+        onAddKeywordDismiss = viewModel::dismissAddKeywordDialog,
+        onRemoveKeywordClick = viewModel::onRemoveKeywordClick,
+        onRemoveKeywordConfirm = viewModel::confirmRemoveKeyword,
+        onRemoveKeywordDismiss = viewModel::dismissRemoveKeywordDialog,
         modifier = modifier,
     )
 }
@@ -127,6 +134,13 @@ fun SettingsContent(
     onRemoveSenderClick: (AllowedSender) -> Unit,
     onRemoveSenderConfirm: () -> Unit,
     onRemoveSenderDismiss: () -> Unit,
+    onAddKeywordClick: () -> Unit = {},
+    onAddKeywordInputChange: (String) -> Unit = {},
+    onAddKeywordConfirm: () -> Unit = {},
+    onAddKeywordDismiss: () -> Unit = {},
+    onRemoveKeywordClick: (String) -> Unit = {},
+    onRemoveKeywordConfirm: () -> Unit = {},
+    onRemoveKeywordDismiss: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize().testTag("screen_settings")) {
@@ -183,6 +197,35 @@ fun SettingsContent(
                         Text("Add Sender")
                     }
                 }
+                item { SectionHeader("Subscription Keywords") }
+                item {
+                    Text(
+                        text = "A bank payment to a merchant whose name contains one of these " +
+                            "keywords is categorised as Subscriptions. Saved recipient rules " +
+                            "take priority over keywords, and changes only apply to " +
+                            "transactions received afterwards.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (state.subscriptionKeywords.isEmpty()) {
+                    item { EmptyKeywordCard() }
+                }
+                items(state.subscriptionKeywords, key = { it }) { keyword ->
+                    KeywordRow(keyword = keyword, onRemove = { onRemoveKeywordClick(keyword) })
+                }
+                item {
+                    OutlinedButton(
+                        onClick = onAddKeywordClick,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("add_keyword_button"),
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Add Keyword")
+                    }
+                }
                 item { Spacer(Modifier.height(16.dp)) }
             }
         }
@@ -201,6 +244,21 @@ fun SettingsContent(
             sender = sender,
             onConfirm = onRemoveSenderConfirm,
             onDismiss = onRemoveSenderDismiss,
+        )
+    }
+    state.addKeywordDialog?.let { dialog ->
+        AddKeywordDialog(
+            dialog = dialog,
+            onInputChange = onAddKeywordInputChange,
+            onConfirm = onAddKeywordConfirm,
+            onDismiss = onAddKeywordDismiss,
+        )
+    }
+    state.keywordPendingRemoval?.let { keyword ->
+        RemoveKeywordDialog(
+            keyword = keyword,
+            onConfirm = onRemoveKeywordConfirm,
+            onDismiss = onRemoveKeywordDismiss,
         )
     }
     if (state.showPrivacyDisclosure) {
@@ -462,6 +520,111 @@ private fun SenderRow(sender: AllowedSender, onRemove: () -> Unit) {
             )
         }
     }
+}
+
+@Composable
+private fun EmptyKeywordCard() {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ),
+    ) {
+        Text(
+            text = "No subscription keywords are configured. Merchant payments will only be " +
+                "categorised by recipient rules or recurrence detection.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+        )
+    }
+}
+
+@Composable
+private fun KeywordRow(keyword: String, onRemove: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = keyword,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f).testTag("keyword_$keyword"),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        IconButton(
+            onClick = onRemove,
+            modifier = Modifier.testTag("remove_keyword_$keyword"),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Delete,
+                contentDescription = "Remove $keyword",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddKeywordDialog(
+    dialog: AddKeywordDialogState,
+    onInputChange: (String) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add subscription keyword") },
+        text = {
+            Column {
+                Text(
+                    text = "Payments to a merchant whose name contains this keyword will be " +
+                        "categorised as Subscriptions. Matching ignores case.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = dialog.input,
+                    onValueChange = onInputChange,
+                    singleLine = true,
+                    label = { Text("Keyword") },
+                    isError = dialog.errorMessage != null,
+                    supportingText = dialog.errorMessage?.let { message -> { Text(message) } },
+                    modifier = Modifier.fillMaxWidth().testTag("keyword_input"),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = Modifier.testTag("confirm_add_keyword")) {
+                Text("Add")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun RemoveKeywordDialog(
+    keyword: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Remove keyword?") },
+        text = { Text("Remove \"$keyword\" from subscription keywords?") },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = Modifier.testTag("confirm_remove_keyword")) {
+                Text("Remove", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable

@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.xyrospace.expensetracker.sms.AllowedSender
 import com.xyrospace.expensetracker.sms.SmsAllowlist
@@ -37,6 +38,10 @@ sealed interface SmsSenderAddResult {
  *
  * The allowlist is seeded exactly once (guarded by [Keys.AllowlistInitialized]), so later launches
  * never restore senders the user removed and an intentionally empty allowlist stays empty.
+ *
+ * Senders introduced by a later stage (for example `ZIDII`) are added by a revision marker rather
+ * than by reseeding, so an existing installation gains the new sender without losing a single one
+ * of its own entries, and a sender the user removes afterwards stays removed.
  */
 @Singleton
 class SmsPreferencesRepository @Inject constructor(
@@ -47,6 +52,15 @@ class SmsPreferencesRepository @Inject constructor(
         val PermissionRequested = booleanPreferencesKey("sms_permission_requested")
         val AllowlistInitialized = booleanPreferencesKey("sms_allowlist_initialized")
         val AllowedSenders = stringSetPreferencesKey("sms_allowed_senders")
+        val AllowlistRevision = intPreferencesKey("sms_allowlist_revision")
+    }
+
+    /**
+     * Revision of the default sender set. Raising it makes [ensureAllowlistInitialized] add only the
+     * senders introduced since the stored revision.
+     */
+    private companion object {
+        const val CURRENT_ALLOWLIST_REVISION = 2
     }
 
     /** Cold: guarantees one-time initialization, then reflects persisted preferences. */
@@ -56,13 +70,29 @@ class SmsPreferencesRepository @Inject constructor(
     }.distinctUntilChanged()
 
     suspend fun ensureAllowlistInitialized() {
-        // Avoid a disk write on every collected message once seeding has happened.
-        if (dataStore.data.first()[Keys.AllowlistInitialized] == true) return
+        // Avoid a disk write on every collected message once seeding and upgrades are done.
+        val snapshot = dataStore.data.first()
+        val initialized = snapshot[Keys.AllowlistInitialized] == true
+        val revision = snapshot[Keys.AllowlistRevision] ?: 0
+        if (initialized && revision >= CURRENT_ALLOWLIST_REVISION) return
+
         dataStore.edit { preferences ->
-            if (preferences[Keys.AllowlistInitialized] == true) return@edit
-            preferences[Keys.AllowedSenders] =
-                SmsAllowlist.encodeAll(SmsAllowlist.defaultSenders())
-            preferences[Keys.AllowlistInitialized] = true
+            if (preferences[Keys.AllowlistInitialized] != true) {
+                preferences[Keys.AllowedSenders] =
+                    SmsAllowlist.encodeAll(SmsAllowlist.defaultSenders())
+                preferences[Keys.AllowlistInitialized] = true
+                preferences[Keys.AllowlistRevision] = CURRENT_ALLOWLIST_REVISION
+                return@edit
+            }
+            // Upgrade path: union in the senders added since the stored revision, preserving every
+            // existing entry and never resetting the list or the monitoring preference.
+            val current = SmsAllowlist.decodeAll(preferences[Keys.AllowedSenders].orEmpty())
+            val additions = SmsAllowlist.sendersIntroducedAfter(revision)
+            val merged = additions.fold(current) { senders, sender ->
+                SmsAllowlist.addSender(senders, sender)
+            }
+            preferences[Keys.AllowedSenders] = SmsAllowlist.encodeAll(merged)
+            preferences[Keys.AllowlistRevision] = CURRENT_ALLOWLIST_REVISION
         }
     }
 

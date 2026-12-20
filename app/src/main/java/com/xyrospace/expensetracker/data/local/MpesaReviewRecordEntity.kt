@@ -28,6 +28,8 @@ data class MpesaReviewRecordEntity(
     /** Only present when exactly one unambiguous amount could be read. */
     @ColumnInfo(name = "amount_cents") val amountCents: Long? = null,
     @ColumnInfo(name = "received_at") val receivedAt: Long,
+    /** Which provider the unresolved notice came from, so the UI can label it correctly. */
+    @ColumnInfo(name = "source", defaultValue = "'mpesa'") val source: String = "mpesa",
     val reason: ReviewReason,
     val status: ReviewStatus = ReviewStatus.OPEN,
     @ColumnInfo(name = "resolved_transaction_id") val resolvedTransactionId: Long? = null,
@@ -47,6 +49,15 @@ data class MpesaReviewRecordEntity(
 enum class ReviewReason(val storageValue: String) {
     /** A M-Pesa notification that looked financial but whose direction or amount was unclear. */
     UNRECOGNIZED_FINANCIAL("unrecognized_financial"),
+
+    /** A bank notification that looked financial but could not be classified safely. */
+    BANK_UNRECOGNIZED_FINANCIAL("bank_unrecognized_financial"),
+
+    /**
+     * Two providers referenced the same movement but disagreed on the amount or the direction.
+     * The existing transaction is left untouched and the disagreement is surfaced for the user.
+     */
+    REFERENCE_CONFLICT("reference_conflict"),
 }
 
 enum class ReviewStatus(val storageValue: String) {

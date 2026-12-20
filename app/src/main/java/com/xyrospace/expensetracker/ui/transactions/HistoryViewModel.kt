@@ -179,7 +179,11 @@ class HistoryViewModel @Inject constructor(
                         category = UNCATEGORIZED_CATEGORY,
                         recipient = null,
                         date = record.receivedAt,
-                        source = TransactionSource.MPESA,
+                        // Keep the originating provider, so a bank notice resolved here is not
+                        // relabelled as M-Pesa.
+                        source = TransactionSource.entries
+                            .firstOrNull { it.storageValue == record.source }
+                            ?: TransactionSource.MPESA,
                         transactionCode = code,
                         needsReview = true,
                         description = "",

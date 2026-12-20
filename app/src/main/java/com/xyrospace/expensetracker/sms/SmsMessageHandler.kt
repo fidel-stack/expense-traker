@@ -17,7 +17,12 @@ class EligibleSmsMessage internal constructor(
     fun readBody(): String = bodyReader()
 }
 
-/** Integration point for the future on-device financial message parser. */
+/**
+ * Integration point for the on-device financial message parser.
+ *
+ * [com.xyrospace.expensetracker.sms.FinancialSmsProcessor] is the Stage 7 implementation and
+ * handles M-Pesa, bank and Ziidi senders through this one entry point.
+ */
 interface SmsMessageHandler {
     suspend fun onEligibleMessage(message: EligibleSmsMessage)
 }
