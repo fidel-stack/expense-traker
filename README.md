@@ -24,7 +24,11 @@ Stage 7 adds multi-source processing: M-Pesa-to-bank transfers, Co-operative Ban
 
 Stage 8 adds successful card payments. They keep their original currency, unsuccessful and declined payments are ignored, and amounts in other currencies are shown beside the KES totals without conversion.
 
-Stage 9 adds recipient rules: choose "Always use this category" while editing an imported transaction, or manage rules in Settings.
+Stage 9 adds recipient rules: change the category of an imported transaction and answer "Apply to all payments to this recipient?", or manage rules in Settings.
+
+Stage 10 categorises well-known merchants (for example Uber, Naivas, KPLC and Jumia) with built-in keywords. Recipient rules and subscription keywords take priority, and payments to people are never matched by keyword.
+
+Stage 11 adds category reminders: a local notification asks for a category when a new transaction has none, and opens that transaction when tapped. Turn it on in Settings.
 
 Only formats backed by a real template are recognised: the Co-operative Bank confirmation, outgoing M-Pesa, bill-payment and card-payment shapes. Other banks' messages are allowlisted and, when clearly financial, held for review rather than guessed at. Category-management UI and reports remain placeholders.
 

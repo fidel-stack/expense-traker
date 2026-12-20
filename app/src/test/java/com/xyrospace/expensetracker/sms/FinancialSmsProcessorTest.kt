@@ -25,6 +25,7 @@ import com.xyrospace.expensetracker.data.model.TransactionSource
 import com.xyrospace.expensetracker.data.model.TransactionStatus
 import com.xyrospace.expensetracker.data.model.TransactionType
 import com.xyrospace.expensetracker.data.preferences.SubscriptionKeywordSource
+import com.xyrospace.expensetracker.notifications.CategoryPrompt
 import com.xyrospace.expensetracker.parser.bank.BankSmsParser
 import com.xyrospace.expensetracker.parser.mpesa.MpesaParser
 import com.xyrospace.expensetracker.parser.ziidi.ZiidiSmsParser
@@ -62,6 +63,7 @@ class FinancialSmsProcessorTest {
     private lateinit var referenceDao: FakeTransactionReferenceDao
     private lateinit var pendingReferenceDao: FakePendingReferenceDao
     private lateinit var keywordSource: FakeSubscriptionKeywordSource
+    private val asked = mutableListOf<TransactionEntity>()
 
     @Before
     fun setUp() {
@@ -101,6 +103,13 @@ class FinancialSmsProcessorTest {
                     subscriptionKeywords = keywordSource,
                 ),
                 transactionRunner = NoOpTransactionRunner,
+                categoryPrompt = object : CategoryPrompt {
+                    override fun ask(transaction: TransactionEntity) {
+                        asked += transaction
+                    }
+
+                    override fun dismiss(transactionId: Long) = Unit
+                },
             ).onEligibleMessage(message)
         }
     }
@@ -156,6 +165,140 @@ class FinancialSmsProcessorTest {
         assertEquals("Cash", transactionDao.rows[1].category)
         assertEquals(2_700L, transactionDao.rows[1].feeAmountCents)
         assertFalse(transactionDao.rows[1].needsReview)
+    }
+
+    private val bankElectricityBill = BANK_BILL.replace("EXAMPLE SERVICES", "KPLC PREPAID")
+
+    @Test
+    fun aKnownMerchantIsCategorisedWithoutReviewForMpesaBankAndCardPayments() {
+        deliver(PAYBILL_EXAMPLE.replace("Example Utility", "KPLC PREPAID"))
+        deliver(bankElectricityBill, sender = "COOPBANK")
+        deliver(cardNotice(merchant = "UBER *TRIP"), sender = "COOPBANK")
+
+        assertEquals(
+            listOf("Bills and utilities", "Bills and utilities", "Transport"),
+            transactionDao.rows.map { it.category },
+        )
+        assertTrue(transactionDao.rows.none { it.needsReview })
+    }
+
+    @Test
+    fun aRecipientRuleAndASubscriptionKeywordBothWinOverABuiltInKeyword() {
+        keywordSource.keywords = listOf("KPLC")
+        deliver(bankElectricityBill, sender = "COOPBANK")
+        assertEquals("Subscriptions", transactionDao.rows.last().category)
+
+        addRule("KPLC PREPAID", "Food")
+        deliver(PAYBILL_EXAMPLE.replace("Example Utility", "KPLC PREPAID"))
+        assertEquals("Food", transactionDao.rows.last().category)
+    }
+
+    @Test
+    fun aMonthlyBillFromAKnownMerchantIsNotMistakenForASubscription() {
+        seedPreviousPayment(merchantKey = "KPLC PREPAID", amount = 123_400L, date = monthBeforeBill)
+
+        deliver(bankElectricityBill, sender = "COOPBANK")
+
+        assertEquals("Bills and utilities", transactionDao.rows.last().category)
+        assertFalse(transactionDao.rows.last().needsReview)
+    }
+
+    @Test
+    fun aPersonOrABillAccountThatSharesABrandNameIsNotMatched() {
+        deliver(PERSON_SEND.replace("JOHN DOE", "JOHN BOLT"))
+        deliver(PAYBILL_EXAMPLE.replace("for account 123456", "for account UBER"))
+
+        assertEquals(
+            listOf("Uncategorized", "Uncategorized"),
+            transactionDao.rows.map { it.category },
+        )
+        assertTrue(transactionDao.rows.all { it.needsReview })
+    }
+
+    @Test
+    fun aKeywordWhoseCategoryWasRemovedFallsBackToReview() {
+        categoryDao = FakeCategoryDao(SEEDED_CATEGORIES - "Bills and utilities")
+
+        deliver(PAYBILL_EXAMPLE.replace("Example Utility", "KPLC PREPAID"))
+
+        assertEquals("Uncategorized", transactionDao.rows.single().category)
+        assertTrue(transactionDao.rows.single().needsReview)
+    }
+
+    @Test
+    fun aTransactionWithoutACategoryIsAskedAboutOnce() {
+        deliver(PERSON_SEND)
+        deliver(PERSON_SEND)
+        deliver(BANK_BILL, sender = "COOPBANK")
+        deliver(cardNotice(), sender = "COOPBANK")
+        deliver(cardNotice(), sender = "COOPBANK")
+
+        assertEquals(transactionDao.rows.map { it.id }, asked.map { it.id })
+        assertEquals(3, asked.size)
+    }
+
+    @Test
+    fun everyKindOfTransactionFromEverySourceIsAskedAboutWhenItHasNoCategory() {
+        // With no other category available, nothing can be categorised automatically.
+        categoryDao = FakeCategoryDao(listOf("Uncategorized"))
+
+        deliver(PERSON_SEND)
+        deliver("TGH5ABC34B Confirmed. Ksh1,250.00 paid to EXAMPLE SHOP. On 5/10/26 at 2:05 PM.")
+        deliver(PAYBILL_EXAMPLE)
+        deliver("MPE7QRS56D Confirmed. You have received Ksh3,500.00 from JANE DOE 0712345670 on 7/10/26 at 10:15 AM.")
+        deliver("BNK1REV23K Confirmed. You have received Ksh10,000.00 from EQUITY BANK on 7/10/26 at 10:15 AM.")
+        deliver("DEP4CSH67G Confirmed. Give Ksh1,500.00 cash to AGENT EXAMPLE on 10/10/26 at 11:00 AM.")
+        deliver(AIRTIME)
+        deliver(WITHDRAWAL)
+        deliver(FULIZA_FEE)
+        deliver(FULIZA_REPAYMENT)
+        deliver(MPESA_TO_BANK.replace("QGH4XYZ12A", "QGH4XYZ12B"))
+        deliver("UNK1234567 Confirmed. Ksh75.00 paid using a new service.")
+        deliver(BANK_TO_MPESA, sender = "COOPBANK")
+        deliver(BANK_BILL, sender = "COOPBANK")
+        deliver(cardNotice(), sender = "COOPBANK")
+        deliver(ZIIDI_INVESTED, sender = "ZIDII")
+        deliver(ZIIDI_WITHDRAWN, sender = "ZIDII")
+
+        // A reversal changes an existing transaction instead of adding one.
+        assertEquals(
+            MessageTypes.all - MessageTypes.REVERSAL,
+            transactionDao.rows.map { it.messageType }.toSet(),
+        )
+        assertEquals(17, transactionDao.rows.size)
+        assertEquals(transactionDao.rows.map { it.id }, asked.map { it.id })
+    }
+
+    @Test
+    fun moneyReceivedWithoutACategoryIsAskedAbout() {
+        deliver(
+            "QGH4XYZ12C Confirmed. You have received Ksh500.00 from JANE DOE 0712345670 " +
+                "on 5/10/26 at 2:15 PM. New M-PESA balance is Ksh1,000.00.",
+        )
+
+        assertEquals(TransactionType.INCOME, asked.single().type)
+    }
+
+    @Test
+    fun aTransactionWithAKnownCategoryIsNotAskedAbout() {
+        deliver(AIRTIME)
+        deliver(WITHDRAWAL)
+        deliver(MPESA_TO_BANK)
+        deliver(bankElectricityBill, sender = "COOPBANK")
+        addRule("JOHN DOE 0712345678", "Food")
+        deliver(PERSON_SEND)
+
+        assertEquals(5, transactionDao.rows.size)
+        assertEquals(emptyList<TransactionEntity>(), asked)
+    }
+
+    @Test
+    fun aPaymentWhoseReversalArrivedFirstIsNotAskedAbout() {
+        deliver(REVERSAL)
+        deliver(PERSON_SEND)
+
+        assertTrue(transactionDao.rows.single().isReversed)
+        assertEquals(emptyList<TransactionEntity>(), asked)
     }
 
     private fun addRule(name: String, category: String) = runBlocking {
@@ -529,7 +672,7 @@ class FinancialSmsProcessorTest {
         runBlocking {
             recipientRuleDao.insert(
                 RecipientRuleEntity.create(
-                    recipientName = "KPLC PREPAID",
+                    recipientName = "EXAMPLE SERVICES",
                     category = "Bills and utilities",
                 ),
             )
@@ -540,16 +683,16 @@ class FinancialSmsProcessorTest {
         val stored = transactionDao.rows.single()
         assertEquals("Bills and utilities", stored.category)
         assertFalse(stored.needsReview)
-        assertEquals("KPLC PREPAID", stored.merchantKey)
+        assertEquals("EXAMPLE SERVICES", stored.merchantKey)
     }
 
     @Test
     fun aSavedRecipientRuleOverridesASubscriptionKeyword() {
-        keywordSource.keywords = listOf("KPLC")
+        keywordSource.keywords = listOf("EXAMPLE")
         runBlocking {
             recipientRuleDao.insert(
                 RecipientRuleEntity.create(
-                    recipientName = "KPLC PREPAID",
+                    recipientName = "EXAMPLE SERVICES",
                     category = "Bills and utilities",
                 ),
             )
@@ -562,7 +705,7 @@ class FinancialSmsProcessorTest {
 
     @Test
     fun aSubscriptionKeywordCategorisesABankPaymentWithoutReview() {
-        keywordSource.keywords = listOf("KPLC")
+        keywordSource.keywords = listOf("EXAMPLE")
 
         deliver(BANK_BILL, sender = "COOPBANK")
 
@@ -573,11 +716,11 @@ class FinancialSmsProcessorTest {
 
     @Test
     fun aRecipientRuleMatchesAMerchantThatTheBankPunctuatesDifferently() {
-        keywordSource.keywords = listOf("KPLC")
+        keywordSource.keywords = listOf("EXAMPLE")
         runBlocking {
             recipientRuleDao.insert(
                 RecipientRuleEntity.create(
-                    recipientName = "Kplc-Prepaid",
+                    recipientName = "Example-Services",
                     category = "Bills and utilities",
                 ),
             )
@@ -592,7 +735,7 @@ class FinancialSmsProcessorTest {
 
     @Test
     fun aKeywordMatchWithoutASubscriptionsCategoryFallsBackToReview() {
-        keywordSource.keywords = listOf("KPLC")
+        keywordSource.keywords = listOf("EXAMPLE")
         categoryDao = FakeCategoryDao(SEEDED_CATEGORIES - "Subscriptions")
 
         deliver(BANK_BILL, sender = "COOPBANK")
@@ -612,7 +755,7 @@ class FinancialSmsProcessorTest {
     @Test
     fun aPaymentThirtyDaysAfterASimilarOneIsAPossibleSubscriptionThatRequiresReview() {
         seedPreviousPayment(
-            merchantKey = "KPLC PREPAID",
+            merchantKey = "EXAMPLE SERVICES",
             amount = 123_400L,
             date = billAt - 30L * 86_400_000L,
         )
@@ -629,7 +772,7 @@ class FinancialSmsProcessorTest {
     fun aPaymentOutsideTheRecurrenceWindowsIsNotASubscription() {
         // 45 days earlier: neither the monthly nor the yearly window applies.
         seedPreviousPayment(
-            merchantKey = "KPLC PREPAID",
+            merchantKey = "EXAMPLE SERVICES",
             amount = 123_400L,
             date = billAt - 45L * 86_400_000L,
         )
@@ -643,7 +786,7 @@ class FinancialSmsProcessorTest {
     @Test
     fun aPaymentAFullYearEarlierIsInTheYearlyWindow() {
         seedPreviousPayment(
-            merchantKey = "KPLC PREPAID",
+            merchantKey = "EXAMPLE SERVICES",
             amount = 123_400L,
             date = billAt - 365L * 86_400_000L,
         )
@@ -656,7 +799,7 @@ class FinancialSmsProcessorTest {
 
     @Test
     fun aPaymentThatDiffersByMoreThanTwentyPercentIsNotARecurrence() {
-        seedPreviousPayment(merchantKey = "KPLC PREPAID", amount = 60_000L, date = monthBeforeBill)
+        seedPreviousPayment(merchantKey = "EXAMPLE SERVICES", amount = 60_000L, date = monthBeforeBill)
 
         deliver(BANK_BILL, sender = "COOPBANK")
 
@@ -666,7 +809,7 @@ class FinancialSmsProcessorTest {
     @Test
     fun differentCurrenciesNeverQualifyAsARecurrence() {
         seedPreviousPayment(
-            merchantKey = "KPLC PREPAID",
+            merchantKey = "EXAMPLE SERVICES",
             amount = 123_400L,
             date = monthBeforeBill,
             currency = "USD",
@@ -680,7 +823,7 @@ class FinancialSmsProcessorTest {
     @Test
     fun aReversedEarlierPaymentIsNotEvidenceOfASubscription() {
         seedPreviousPayment(
-            merchantKey = "KPLC PREPAID",
+            merchantKey = "EXAMPLE SERVICES",
             amount = 123_400L,
             date = monthBeforeBill,
             reversed = true,
@@ -907,6 +1050,7 @@ class FinancialSmsProcessorTest {
         private val SEEDED_CATEGORIES = listOf(
             "Uncategorized",
             "Food",
+            "Transport",
             "Family and people",
             "Airtime and data",
             "Cash",
@@ -992,7 +1136,7 @@ class FinancialSmsProcessorTest {
                 "MPESA Ref:UL8AE5MTP5."
 
         private const val BANK_BILL =
-            "Dear ****, Ksh. 1,234.00 paid to KPLC PREPAID on 19/11/2026 at 10:15:00. " +
+            "Dear ****, Ksh. 1,234.00 paid to EXAMPLE SERVICES on 19/11/2026 at 10:15:00. " +
                 "Ref:AC64A76BC528:"
 
         private const val MPESA_TO_ZIIDI =

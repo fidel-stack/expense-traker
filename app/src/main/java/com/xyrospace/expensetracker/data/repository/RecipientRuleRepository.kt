@@ -46,6 +46,10 @@ class RecipientRuleRepository @Inject constructor(
         return RecipientRuleResult.SAVED
     }
 
+    /** The rule that already decides the category for [recipientName], if any. */
+    suspend fun findMatching(recipientName: String): RecipientRuleEntity? =
+        recipientRuleDao.findMatching(recipientName)
+
     /** Makes [category] the rule for [recipientName], replacing the one that already covers it. */
     suspend fun setCategory(recipientName: String, category: String) {
         val covering = recipientRuleDao.findMatching(recipientName)

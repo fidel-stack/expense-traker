@@ -10,6 +10,7 @@ import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.model.TransactionType
 import com.xyrospace.expensetracker.data.repository.CategoryRepository
 import com.xyrospace.expensetracker.data.repository.TransactionRepository
+import com.xyrospace.expensetracker.notifications.CategoryPrompt
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.concurrent.CancellationException
 import javax.inject.Inject
@@ -44,6 +45,7 @@ class TransactionDetailViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
     categoryRepository: CategoryRepository,
     referenceDao: TransactionReferenceDao,
+    private val categoryPrompt: CategoryPrompt,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -107,6 +109,7 @@ class TransactionDetailViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 transactionRepository.delete(transactionId)
+                categoryPrompt.dismiss(transactionId)
                 actions.update { it.copy(isDeleting = false, deleted = true) }
             } catch (error: CancellationException) {
                 throw error

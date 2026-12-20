@@ -8,6 +8,7 @@ import com.xyrospace.expensetracker.data.model.TransactionType
 import com.xyrospace.expensetracker.data.repository.CategoryRepository
 import com.xyrospace.expensetracker.data.repository.RecipientRuleRepository
 import com.xyrospace.expensetracker.data.repository.TransactionRepository
+import com.xyrospace.expensetracker.notifications.CategoryPrompt
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
 import java.time.LocalDate
@@ -31,6 +32,7 @@ class AddTransactionViewModel @Inject constructor(
     private val categoryRepository: CategoryRepository,
     private val recipientRuleRepository: RecipientRuleRepository,
     private val transactionRunner: TransactionRunner,
+    private val categoryPrompt: CategoryPrompt,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -134,10 +136,6 @@ class AddTransactionViewModel @Inject constructor(
         }
     }
 
-    fun onRememberCategoryChange(remember: Boolean) {
-        _uiState.update { it.copy(rememberCategory = remember) }
-    }
-
     fun onRecipientChange(value: String) {
         _uiState.update { it.copy(recipient = value) }
     }
@@ -150,7 +148,31 @@ class AddTransactionViewModel @Inject constructor(
         _uiState.update { it.copy(note = value) }
     }
 
+    /** Saves, first asking about a rule when the category of an imported payment was changed. */
     fun save() {
+        if (!_uiState.value.isAskingAboutRule) submit(applyToAll = null)
+    }
+
+    /** Answers "Apply to all payments to this recipient?" and finishes saving. */
+    fun onRuleAnswer(applyToAll: Boolean) {
+        if (!_uiState.value.isAskingAboutRule) return
+        dismissRuleQuestion()
+        submit(applyToAll)
+    }
+
+    /** Returns to the form without saving anything. */
+    fun dismissRuleQuestion() {
+        _uiState.update { it.copy(isAskingAboutRule = false) }
+    }
+
+    private suspend fun shouldAskAboutRule(state: TransactionFormState, category: String): Boolean {
+        val recipient = state.ruleRecipient
+        return recipient != null && state.isCategoryChanged &&
+            recipientRuleRepository.findMatching(recipient)?.category != category
+    }
+
+    /** [applyToAll] is null until the user has answered the rule question. */
+    private fun submit(applyToAll: Boolean?) {
         val state = _uiState.value
         if (state.isSaving || state.isSaved || state.isLoading || state.isNotFound) return
 
@@ -167,6 +189,10 @@ class AddTransactionViewModel @Inject constructor(
         }
         viewModelScope.launch {
             try {
+                if (applyToAll == null && shouldAskAboutRule(state, categoryName)) {
+                    _uiState.update { it.copy(isSaving = false, isAskingAboutRule = true) }
+                    return@launch
+                }
                 val now = System.currentTimeMillis()
                 val existing = state.existing
                 if (existing != null) {
@@ -182,9 +208,12 @@ class AddTransactionViewModel @Inject constructor(
                             throw IllegalStateException("This transaction no longer exists.")
                         }
                         val ruleRecipient = state.ruleRecipient
-                        if (state.rememberCategory && ruleRecipient != null) {
+                        if (applyToAll == true && ruleRecipient != null) {
                             recipientRuleRepository.setCategory(ruleRecipient, categoryName)
                         }
+                    }
+                    if (!categoryName.equals(UNCATEGORIZED_CATEGORY, ignoreCase = true)) {
+                        categoryPrompt.dismiss(existing.id)
                     }
                 } else {
                     transactionRepository.insert(

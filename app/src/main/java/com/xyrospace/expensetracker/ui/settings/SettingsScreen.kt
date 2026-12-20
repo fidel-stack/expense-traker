@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -87,10 +88,26 @@ fun SettingsScreen(
         viewModel.onPermissionResult(granted, activity)
     }
 
+    val openNotificationSettings = {
+        context.startActivity(viewModel.notificationSettingsIntent())
+    }
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        viewModel.refreshReminders()
+        // Without a rationale Android will not show its dialog again; only its settings can help.
+        val canAskAgain = activity != null && ActivityCompat.shouldShowRequestPermissionRationale(
+            activity,
+            Manifest.permission.POST_NOTIFICATIONS,
+        )
+        if (!granted && !canAskAgain) openNotificationSettings()
+    }
+
     DisposableEffect(lifecycleOwner, activity) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshPermissionStatus(activity)
+                viewModel.refreshReminders()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -135,6 +152,13 @@ fun SettingsScreen(
             onRemoveConfirm = viewModel::confirmRemoveRule,
             onRemoveDismiss = viewModel::dismissRemoveRuleDialog,
         ),
+        onRemindersClick = {
+            if (viewModel.needsNotificationPermission()) {
+                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                openNotificationSettings()
+            }
+        },
         modifier = modifier,
     )
 }
@@ -175,6 +199,7 @@ fun SettingsContent(
     onRemoveKeywordConfirm: () -> Unit = {},
     onRemoveKeywordDismiss: () -> Unit = {},
     ruleActions: RuleActions = RuleActions(),
+    onRemindersClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize().testTag("screen_settings")) {
@@ -205,6 +230,10 @@ fun SettingsContent(
                     )
                 }
                 item { PrivacyCard() }
+                item { SectionHeader("Category Reminders") }
+                item {
+                    RemindersRow(enabled = state.remindersEnabled, onClick = onRemindersClick)
+                }
                 item { SectionHeader("Allowed SMS Senders") }
                 item {
                     Text(
@@ -488,6 +517,31 @@ private fun AppSettingsButton(onOpenAppSettings: () -> Unit) {
         modifier = Modifier.testTag("sms_open_app_settings"),
     ) {
         Text("Open app settings")
+    }
+}
+
+@Composable
+private fun RemindersRow(enabled: Boolean, onClick: () -> Unit) {
+    Column {
+        Text(
+            text = if (enabled) {
+                "On. You get a notification when a new transaction has no category, so you can " +
+                    "choose one."
+            } else {
+                "Off. Turn on notifications to be asked for a category when a new transaction " +
+                    "has none."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("reminders_status"),
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth().testTag("reminders_button"),
+        ) {
+            Text(if (enabled) "Notification settings" else "Turn on reminders")
+        }
     }
 }
 
