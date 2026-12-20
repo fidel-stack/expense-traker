@@ -1,9 +1,14 @@
 package com.xyrospace.expensetracker.ui.transactions
 
 import com.xyrospace.expensetracker.data.local.CategoryEntity
+import com.xyrospace.expensetracker.data.model.HOME_CURRENCY
+import com.xyrospace.expensetracker.data.model.MessageTypes
 import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.model.TransactionSource
 import com.xyrospace.expensetracker.data.model.TransactionType
+import com.xyrospace.expensetracker.parser.bank.BankSmsParser
+import com.xyrospace.expensetracker.parser.bank.MerchantIdentity
+import com.xyrospace.expensetracker.parser.mpesa.MpesaParser
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -64,6 +69,8 @@ data class TransactionFormState(
     val recipient: String = "",
     val date: LocalDate = LocalDate.now(),
     val note: String = "",
+    /** Also save the chosen category as the rule for this recipient's future messages. */
+    val rememberCategory: Boolean = false,
     val categories: List<CategoryEntity> = emptyList(),
     val errors: TransactionFormErrors = TransactionFormErrors(),
     val isLoading: Boolean = false,
@@ -74,13 +81,47 @@ data class TransactionFormState(
 ) {
     val isEditing: Boolean get() = transactionId != null
 
+    /** An edited record keeps its own currency; new manual entries use the home currency. */
+    val currency: String get() = existing?.currency ?: HOME_CURRENCY
+
     /** Transfers keep their transfer semantics instead of being converted to income or expense. */
     val canChangeType: Boolean
         get() = existing?.type != TransactionType.TRANSFER
 
+    /** Who a saved rule would apply to, or null when no useful rule can be made. */
+    val ruleRecipient: String?
+        get() = existing?.let(::ruleRecipientFor)
+            ?.takeUnless { category.isBlank() || category.equals(UNCATEGORIZED_CATEGORY, ignoreCase = true) }
+
     val sourceLabel: String
         get() = transactionSourceLabel(existing?.source ?: TransactionSource.MANUAL)
 }
+
+/**
+ * The name future messages will carry for this record's recipient.
+ *
+ * It comes from the stored record, never from the edited text: a rule saved under a nickname would
+ * not match the next SMS. Records a rule can never apply to, and placeholders shared by many
+ * unidentified people, have no rule recipient.
+ */
+fun ruleRecipientFor(transaction: TransactionEntity): String? {
+    val messageType = transaction.messageType
+    if (messageType == MessageTypes.NONE ||
+        messageType == MessageTypes.UNRECOGNIZED ||
+        messageType in MessageTypes.withFixedCategory
+    ) {
+        return null
+    }
+    val recipient = transaction.recipient?.trim().orEmpty()
+    if (transaction.merchantKey.isNotBlank()) {
+        return recipient.takeIf { MerchantIdentity.normalize(it) == transaction.merchantKey }
+            ?: transaction.merchantKey
+    }
+    return recipient.takeUnless { it.isEmpty() || it in PLACEHOLDER_RECIPIENTS }
+}
+
+private val PLACEHOLDER_RECIPIENTS =
+    setOf(BankSmsParser.MASKED_RECIPIENT, MpesaParser.UNKNOWN_RECIPIENT)
 
 data class TransactionFormValidation(
     val amountMinor: Long? = null,

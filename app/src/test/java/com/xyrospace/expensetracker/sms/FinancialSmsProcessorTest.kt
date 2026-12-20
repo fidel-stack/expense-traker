@@ -158,6 +158,37 @@ class FinancialSmsProcessorTest {
         assertFalse(transactionDao.rows[1].needsReview)
     }
 
+    private fun addRule(name: String, category: String) = runBlocking {
+        recipientRuleDao.insert(RecipientRuleEntity.create(recipientName = name, category = category))
+    }
+
+    @Test
+    fun anMpesaRuleIgnoresPunctuationAndCase() {
+        addRule("John-Doe 0712345678", "Food")
+        // Another person with the same name has another number, so this rule is not for them.
+        deliver(PERSON_SEND.replace("0712345678", "0712345679"))
+        assertEquals("Uncategorized", transactionDao.rows.single().category)
+
+        deliver(PERSON_SEND.replace("QGH4XYZ12A", "QGH4XYZ12B"))
+
+        assertEquals("Food", transactionDao.rows.last().category)
+    }
+
+    @Test
+    fun aRuleForOnePaybillAccountWinsOverTheRuleForTheWholeService() {
+        deliver(PAYBILL_EXAMPLE)
+        val recipient = transactionDao.rows.single().recipient!!
+        assertEquals("Uncategorized", transactionDao.rows.single().category)
+
+        addRule("Example Utility", "Cash")
+        deliver(PAYBILL_EXAMPLE.replace("RKT8LMN90C", "RKT8LMN90D"))
+        assertEquals("Cash", transactionDao.rows.last().category)
+
+        addRule(recipient, "Food")
+        deliver(PAYBILL_EXAMPLE.replace("RKT8LMN90C", "RKT8LMN90E"))
+        assertEquals("Food", transactionDao.rows.last().category)
+    }
+
     @Test
     fun paybillToASafaricomServiceIsCategorisedAsAirtime() {
         deliver(PAYBILL_SAFARICOM)
@@ -660,6 +691,113 @@ class FinancialSmsProcessorTest {
         assertEquals("Uncategorized", transactionDao.rows.last().category)
     }
 
+    // ---------------------------------------------------------------------------------------------
+    // Card payments
+    // ---------------------------------------------------------------------------------------------
+
+    private fun cardNotice(
+        merchant: String = "EXAMPLE* CLOUD SUB>+10000000000 US",
+        amount: String = "USD 23.2",
+        date: String = "15-OCT-2026 19:14:33",
+        outcome: String = "Was Successful",
+    ) = "Never Share your Card details with anyone. \nDear **, Card PAYMENT transaction dated " +
+        "$date of $amount  $merchant $outcome.Enquiries +254700000000."
+
+    @Test
+    fun aCardPaymentKeepsItsCurrencyAndAnUnknownMerchantNeedsReview() {
+        deliver(cardNotice(), sender = "COOPBANK")
+
+        val stored = transactionDao.rows.single()
+        assertEquals(2_320L, stored.amount)
+        assertEquals("USD", stored.currency)
+        assertEquals(MessageTypes.CARD_PAYMENT, stored.messageType)
+        assertEquals(TransactionType.EXPENSE, stored.type)
+        assertEquals(TransactionSource.BANK, stored.source)
+        assertEquals("EXAMPLE* CLOUD SUB", stored.recipient)
+        assertEquals("Uncategorized", stored.category)
+        assertTrue(stored.needsReview)
+    }
+
+    @Test
+    fun aDefaultKeywordCategorisesACardPaymentDespiteItsOrderNumber() {
+        keywordSource.keywords = listOf("GoDaddy")
+
+        deliver(cardNotice(merchant = "GODADDY#1000000001>480-0000000 US"), sender = "COOPBANK")
+
+        val stored = transactionDao.rows.single()
+        assertEquals("Subscriptions", stored.category)
+        assertFalse(stored.needsReview)
+        assertEquals("GODADDY", stored.merchantKey)
+    }
+
+    @Test
+    fun anUnsuccessfulCardPaymentLeavesNoTrace() {
+        deliver(cardNotice(outcome = "Was Unsuccessful"), sender = "COOPBANK")
+        deliver(
+            "Purchase of KES 560.00 from Example Video>City  at 13-Dec-2026 13:02:03 was " +
+                "unsuccessful. Your available balance is KES 100.00.",
+            sender = "COOPBANK",
+        )
+
+        assertTrue(transactionDao.rows.isEmpty())
+        assertTrue(reviewRecordDao.rows.isEmpty())
+    }
+
+    @Test
+    fun aRedeliveredCardNoticeIsIgnoredEvenAfterTheUserEditsTheRecord() {
+        deliver(cardNotice(), sender = "COOPBANK")
+        val edited = transactionDao.rows.single().copy(amount = 9_900L, category = "Food")
+        runBlocking { transactionDao.update(edited) }
+
+        deliver(cardNotice(), sender = "COOPBANK")
+
+        assertEquals(listOf(edited), transactionDao.rows.toList())
+    }
+
+    @Test
+    fun twoCardPaymentsToOneMerchantAtDifferentTimesAreBothKept() {
+        deliver(cardNotice(), sender = "COOPBANK")
+        deliver(cardNotice(date = "15-OCT-2026 19:14:34"), sender = "COOPBANK")
+
+        assertEquals(2, transactionDao.rows.size)
+    }
+
+    @Test
+    fun aMonthlyCardPaymentIsAPossibleSubscriptionEvenWhenItsOrderNumberChanges() {
+        deliver(cardNotice(merchant = "EXAMPLE#1000000001>X US"), sender = "COOPBANK")
+        deliver(
+            cardNotice(merchant = "EXAMPLE#1000000002>X US", date = "14-NOV-2026 08:00:00"),
+            sender = "COOPBANK",
+        )
+
+        val latest = transactionDao.rows.last()
+        assertEquals("Subscriptions", latest.category)
+        assertTrue(latest.needsReview)
+    }
+
+    @Test
+    fun aMonthlyCardPaymentInAnotherCurrencyIsNotARecurrence() {
+        deliver(cardNotice(amount = "USD 23.20"), sender = "COOPBANK")
+        deliver(cardNotice(amount = "EUR 23.20", date = "14-NOV-2026 08:00:00"), sender = "COOPBANK")
+
+        assertEquals("Uncategorized", transactionDao.rows.last().category)
+    }
+
+    @Test
+    fun aBillPaymentIsNotEvidenceForACardRecurrence() {
+        seedPreviousPayment(
+            merchantKey = "EXAMPLE CLOUD SUB",
+            amount = 2_320L,
+            date = LocalDateTime.of(2026, 9, 15, 19, 14).atZone(nairobi).toInstant().toEpochMilli(),
+            currency = "USD",
+            messageType = MessageTypes.BANK_BILL_PAYMENT,
+        )
+
+        deliver(cardNotice(), sender = "COOPBANK")
+
+        assertEquals("Uncategorized", transactionDao.rows.last().category)
+    }
+
     @Test
     fun aRepeatedBankMessageDoesNotCreateASecondRecord() {
         deliver(BANK_BILL, sender = "COOPBANK")
@@ -739,6 +877,7 @@ class FinancialSmsProcessorTest {
         date: Long,
         currency: String = "KES",
         reversed: Boolean = false,
+        messageType: String = MessageTypes.BANK_BILL_PAYMENT,
     ) {
         transactionDao.seed(
             TransactionEntity(
@@ -753,6 +892,7 @@ class FinancialSmsProcessorTest {
                 createdTimestamp = date,
                 currency = currency,
                 merchantKey = merchantKey,
+                messageType = messageType,
                 status = if (reversed) {
                     com.xyrospace.expensetracker.data.model.TransactionStatus.REVERSED
                 } else {
@@ -794,6 +934,10 @@ class FinancialSmsProcessorTest {
 
         private const val PAYBILL_SAFARICOM =
             "RKT8LMN90C Confirmed. Ksh2,000.00 sent to Safaricom Offers for account " +
+                "123456. On 6/10/26 at 9:30 AM."
+
+        private const val PAYBILL_EXAMPLE =
+            "RKT8LMN90C Confirmed. Ksh2,000.00 sent to Example Utility for account " +
                 "123456. On 6/10/26 at 9:30 AM."
 
         private const val FULIZA_FEE =
@@ -950,9 +1094,25 @@ private class FakeTransactionDao : TransactionDao {
 
     override suspend fun getAll(): List<TransactionEntity> = rows.toList()
 
-    override suspend fun getActiveExpenseHistoryByMerchant(merchantKey: String): List<TransactionEntity> =
+    override suspend fun findByOccurrence(
+        messageType: String,
+        merchantKey: String,
+        currency: String,
+        date: Long,
+    ): TransactionEntity? = rows.firstOrNull {
+        it.messageType == messageType &&
+            it.merchantKey == merchantKey &&
+            it.currency == currency &&
+            it.date == date
+    }
+
+    override suspend fun getActiveExpenseHistoryByMerchant(
+        merchantKey: String,
+        messageType: String,
+    ): List<TransactionEntity> =
         rows.filter {
             it.merchantKey == merchantKey &&
+                it.messageType == messageType &&
                 it.type == TransactionType.EXPENSE &&
                 it.status == TransactionStatus.ACTIVE
         }.sortedByDescending { it.date }

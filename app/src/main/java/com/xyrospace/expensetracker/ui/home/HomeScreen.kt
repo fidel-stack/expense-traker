@@ -124,6 +124,9 @@ fun HomeDashboardContent(
                 net = state.netIncomeMinor,
             )
         }
+        if (state.otherCurrencies.isNotEmpty()) {
+            item { OtherCurrenciesCard(state.otherCurrencies) }
+        }
         if (state.uncategorizedReviewCount > 0) {
             item { ReviewBanner(state.uncategorizedReviewCount) }
         }
@@ -218,6 +221,40 @@ private fun SummaryCards(income: Long, expenses: Long, net: Long) {
         SummaryCard("Net income", net, Modifier.weight(1f), kind = SummaryKind.NET)
         SummaryCard("Income", income, Modifier.weight(1f), kind = SummaryKind.INCOME)
         SummaryCard("Expenses", expenses, Modifier.weight(1f), kind = SummaryKind.EXPENSE)
+    }
+}
+
+@Composable
+private fun OtherCurrenciesCard(totals: List<OtherCurrencyTotal>) {
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("home_other_currencies"),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text("Other currencies", style = MaterialTheme.typography.labelMedium)
+            totals.forEach { total ->
+                if (total.expensesMinor > 0L) {
+                    Text(
+                        "${formatMoney(total.expensesMinor, total.currency)} spent",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                if (total.incomeMinor > 0L) {
+                    Text(
+                        "${formatMoney(total.incomeMinor, total.currency)} received",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Text(
+                "Not included in the KES totals or the breakdown.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -358,9 +395,9 @@ private fun RecentTransactionRow(transaction: TransactionEntity, categories: Lis
     val onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     val errorColor = MaterialTheme.colorScheme.error
     val (amount, tint, icon) = when (transaction.type) {
-        TransactionType.INCOME -> Triple(formatKes(transaction.amount, true), Color(0xFF2E7D32), Icons.AutoMirrored.Filled.TrendingUp)
-        TransactionType.EXPENSE -> Triple("−${formatKes(transaction.amount)}", errorColor, Icons.AutoMirrored.Filled.TrendingDown)
-        TransactionType.TRANSFER -> Triple(formatKes(transaction.amount), onSurfaceVariant, Icons.Filled.SwapHoriz)
+        TransactionType.INCOME -> Triple(formatMoney(transaction.amount, transaction.currency, true), Color(0xFF2E7D32), Icons.AutoMirrored.Filled.TrendingUp)
+        TransactionType.EXPENSE -> Triple("−${formatMoney(transaction.amount, transaction.currency)}", errorColor, Icons.AutoMirrored.Filled.TrendingDown)
+        TransactionType.TRANSFER -> Triple(formatMoney(transaction.amount, transaction.currency), onSurfaceVariant, Icons.Filled.SwapHoriz)
     }
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp),

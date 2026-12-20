@@ -7,6 +7,9 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.xyrospace.expensetracker.data.local.CategoryEntity
 
+/** The currency every total is reported in. Other currencies are never converted or mixed in. */
+const val HOME_CURRENCY = "KES"
+
 /**
  * [messageType] is the canonical Stage 6 M-Pesa message identity. Manual records and legacy rows
  * use [MessageTypes.NONE], so the composite unique index on `(transaction_code, message_type)`
@@ -155,6 +158,9 @@ object MessageTypes {
     /** Bank bill or merchant payment made through the bank. */
     const val BANK_BILL_PAYMENT = "bank_bill_payment"
 
+    /** A successful debit or credit card payment reported by the bank. */
+    const val CARD_PAYMENT = "card_payment"
+
     /**
      * A Ziidi investment. The M-Pesa `sent to ZIIDI` notice and the `ZIDII` confirmation describe
      * the same event, so they deliberately share one message type: the composite external identity
@@ -164,6 +170,17 @@ object MessageTypes {
 
     /** A Ziidi withdrawal reported by the `ZIDII` sender. */
     const val ZIIDI_WITHDRAWAL = "ziidi_withdrawal"
+
+    /** Kinds that always get their own category, so a recipient rule never applies to them. */
+    val withFixedCategory: Set<String> = setOf(
+        AIRTIME,
+        FULIZA_FEE,
+        FULIZA_REPAYMENT,
+        WITHDRAWAL,
+        BANK_TRANSFER,
+        ZIIDI_INVESTMENT,
+        ZIIDI_WITHDRAWAL,
+    )
 
     val all: Set<String> = setOf(
         PERSON_SEND,
@@ -180,6 +197,7 @@ object MessageTypes {
         BANK_TRANSFER,
         BANK_MPESA_PAYMENT,
         BANK_BILL_PAYMENT,
+        CARD_PAYMENT,
         ZIIDI_INVESTMENT,
         ZIIDI_WITHDRAWAL,
     )

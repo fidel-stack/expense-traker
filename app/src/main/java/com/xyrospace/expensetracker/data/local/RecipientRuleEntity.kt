@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.xyrospace.expensetracker.parser.bank.MerchantIdentity
 import java.util.Locale
 
 @Entity(
@@ -45,6 +46,20 @@ data class RecipientRuleEntity(
             category = category,
         )
     }
+}
+
+/**
+ * The rule that applies to [name], for every SMS source.
+ *
+ * The exact saved name wins. Otherwise names are compared by merchant identity, so a rule saved as
+ * `Netflix.com` still applies when a provider prints `NETFLIX COM`.
+ */
+suspend fun RecipientRuleDao.findMatching(name: String): RecipientRuleEntity? {
+    if (name.isBlank()) return null
+    findByRecipientName(name)?.let { return it }
+    val identity = MerchantIdentity.normalize(name)
+    if (identity.isEmpty()) return null
+    return getAll().firstOrNull { MerchantIdentity.normalize(it.recipientName) == identity }
 }
 
 object RecipientNameNormalizer {

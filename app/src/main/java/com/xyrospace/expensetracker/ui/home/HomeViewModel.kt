@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xyrospace.expensetracker.data.local.CategoryExpenseRow
 import com.xyrospace.expensetracker.data.local.CategoryEntity
+import com.xyrospace.expensetracker.data.model.HOME_CURRENCY
 import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.repository.CategoryRepository
 import com.xyrospace.expensetracker.data.repository.TransactionRepository
@@ -54,7 +55,8 @@ class HomeViewModel @Inject constructor(
                         range.endExclusive,
                     ),
                     categoryRepository.observeAll(),
-                ) { byType, recent, reviewCount, categories ->
+                ) { monthlyRows, recent, reviewCount, categories ->
+                    val byType = monthlyRows.filter { it.currency == HOME_CURRENCY }
                     val income = byType.asSequence()
                         .filter { it.type == "income" }
                         .fold(0L) { total, row -> safeAdd(total, row.amount) }
@@ -75,6 +77,7 @@ class HomeViewModel @Inject constructor(
                         selectedMonth = month,
                         incomeMinor = income,
                         expensesMinor = expenses,
+                        otherCurrencies = otherCurrencyTotals(monthlyRows),
                         categorySpending = buildCategorySpending(byCategory, categories, expenses),
                         categories = categories,
                         recentTransactions = recent,

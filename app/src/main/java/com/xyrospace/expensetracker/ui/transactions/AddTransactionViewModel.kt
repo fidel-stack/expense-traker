@@ -3,8 +3,10 @@ package com.xyrospace.expensetracker.ui.transactions
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.xyrospace.expensetracker.data.local.TransactionRunner
 import com.xyrospace.expensetracker.data.model.TransactionType
 import com.xyrospace.expensetracker.data.repository.CategoryRepository
+import com.xyrospace.expensetracker.data.repository.RecipientRuleRepository
 import com.xyrospace.expensetracker.data.repository.TransactionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.Instant
@@ -27,6 +29,8 @@ import kotlinx.coroutines.launch
 class AddTransactionViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val categoryRepository: CategoryRepository,
+    private val recipientRuleRepository: RecipientRuleRepository,
+    private val transactionRunner: TransactionRunner,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -130,6 +134,10 @@ class AddTransactionViewModel @Inject constructor(
         }
     }
 
+    fun onRememberCategoryChange(remember: Boolean) {
+        _uiState.update { it.copy(rememberCategory = remember) }
+    }
+
     fun onRecipientChange(value: String) {
         _uiState.update { it.copy(recipient = value) }
     }
@@ -165,10 +173,19 @@ class AddTransactionViewModel @Inject constructor(
                     // Re-read so the edit applies to the current record, preserving its ID.
                     val current = transactionRepository.getById(existing.id)
                         ?: throw IllegalStateException("This transaction no longer exists.")
-                    val updated = transactionRepository.update(
-                        buildEditedTransaction(current, state, amountMinor, categoryName, now),
-                    )
-                    if (updated == 0) throw IllegalStateException("This transaction no longer exists.")
+                    // The edit and its rule are saved together or not at all.
+                    transactionRunner.run {
+                        val updated = transactionRepository.update(
+                            buildEditedTransaction(current, state, amountMinor, categoryName, now),
+                        )
+                        if (updated == 0) {
+                            throw IllegalStateException("This transaction no longer exists.")
+                        }
+                        val ruleRecipient = state.ruleRecipient
+                        if (state.rememberCategory && ruleRecipient != null) {
+                            recipientRuleRepository.setCategory(ruleRecipient, categoryName)
+                        }
+                    }
                 } else {
                     transactionRepository.insert(
                         buildNewTransaction(state, amountMinor, categoryName, now),

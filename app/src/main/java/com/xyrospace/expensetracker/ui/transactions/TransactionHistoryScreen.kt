@@ -501,7 +501,11 @@ private fun TransactionRow(
         Spacer(Modifier.width(8.dp))
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = formatHistoryAmount(transaction.type, displayedPrincipalCents(transaction)),
+                text = formatHistoryAmount(
+                    transaction.type,
+                    displayedPrincipalCents(transaction),
+                    transaction.currency,
+                ),
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = amountColor,

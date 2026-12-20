@@ -47,7 +47,7 @@ import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.model.TransactionType
 import com.xyrospace.expensetracker.ui.components.CategoryAvatar
 import com.xyrospace.expensetracker.ui.components.incomeAmountColor
-import com.xyrospace.expensetracker.ui.home.formatKes
+import com.xyrospace.expensetracker.ui.home.formatMoney
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -189,7 +189,7 @@ fun TransactionDetailContent(
                                 Column {
                                     Text(
                                         text = if (transaction.feeAmountCents > 0L) {
-                                            formatKes(transaction.feeAmountCents)
+                                            formatMoney(transaction.feeAmountCents, transaction.currency)
                                         } else {
                                             "No fee"
                                         },
@@ -381,7 +381,7 @@ private fun AmountCard(transaction: TransactionEntity) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = formatHistoryAmount(transaction.type, transaction.amount),
+                text = formatHistoryAmount(transaction.type, transaction.amount, transaction.currency),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = amountColor,
