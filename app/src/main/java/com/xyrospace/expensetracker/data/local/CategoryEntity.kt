@@ -56,6 +56,10 @@ object DefaultCategories {
         CategoryEntity(name = "Self transfer", icon = "swap_horiz", color = "#455A64"),
     )
 
+    /**
+     * Only for a new database and for migrations up to version 6, from before categories could be
+     * removed. A later migration must add just its own new category, or removed ones come back.
+     */
     fun seed(database: SupportSQLiteDatabase) {
         all.forEach { category ->
             database.execSQL(

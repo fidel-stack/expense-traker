@@ -3,7 +3,7 @@ package com.xyrospace.expensetracker.ui.home
 import com.xyrospace.expensetracker.data.local.CategoryExpenseRow
 import com.xyrospace.expensetracker.data.local.CategoryEntity
 import com.xyrospace.expensetracker.data.local.MonthlyAmountRow
-import com.xyrospace.expensetracker.data.model.HOME_CURRENCY
+import com.xyrospace.expensetracker.data.model.DEFAULT_CURRENCY
 import com.xyrospace.expensetracker.data.model.TransactionEntity
 import java.math.BigDecimal
 import java.math.BigInteger
@@ -13,8 +13,6 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-private const val CENTS_PER_KES = 100L
 
 fun adjacentMonth(month: YearMonth, deltaMonths: Long, currentMonth: YearMonth): YearMonth {
     val candidate = month.plusMonths(deltaMonths)
@@ -35,15 +33,18 @@ data class DashboardCategorySpending(
     val percentageBasisPoints: Int,
 )
 
-/** What moved in one currency other than [HOME_CURRENCY] during the month. */
+/** What moved in one currency other than the main one during the month. */
 data class OtherCurrencyTotal(
     val currency: String,
     val incomeMinor: Long,
     val expensesMinor: Long,
 )
 
-fun otherCurrencyTotals(rows: List<MonthlyAmountRow>): List<OtherCurrencyTotal> = rows
-    .filter { it.currency != HOME_CURRENCY }
+fun otherCurrencyTotals(
+    rows: List<MonthlyAmountRow>,
+    mainCurrency: String = DEFAULT_CURRENCY,
+): List<OtherCurrencyTotal> = rows
+    .filter { it.currency != mainCurrency }
     .groupBy { it.currency }
     .map { (currency, currencyRows) ->
         fun total(type: String) = currencyRows
@@ -55,6 +56,8 @@ fun otherCurrencyTotals(rows: List<MonthlyAmountRow>): List<OtherCurrencyTotal> 
 
 data class HomeDashboardUiState(
     val selectedMonth: YearMonth = YearMonth.now(),
+    /** What every amount below is in, except [otherCurrencies]. */
+    val currency: String = DEFAULT_CURRENCY,
     val incomeMinor: Long = 0,
     val expensesMinor: Long = 0,
     /** Reported next to the totals above and never added to them. */
@@ -97,7 +100,7 @@ fun categoryPercentageBasisPoints(amount: Long, total: Long): Int {
 }
 
 fun formatKes(amountMinor: Long, showSign: Boolean = false): String =
-    formatMoney(amountMinor, HOME_CURRENCY, showSign)
+    formatMoney(amountMinor, DEFAULT_CURRENCY, showSign)
 
 /** Formats hundredths of [currency], the unit every stored amount uses. */
 fun formatMoney(amountMinor: Long, currency: String, showSign: Boolean = false): String {

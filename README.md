@@ -6,7 +6,7 @@ A privacy-focused, offline-first Android expense tracker for Kenyan users. Finan
 
 The current foundation includes:
 
-- Kotlin, Jetpack Compose, Material 3, and five bottom-navigation destinations (Home, History, Add, Reports, Settings). Reports and Settings remain placeholders.
+- Kotlin, Jetpack Compose, Material 3, and five bottom-navigation destinations (Home, History, Add, Reports, Settings).
 - Home dashboard with monthly income/expense summaries, category spending, recent transactions, and Uncategorized review indicators.
 - Transaction history grouped by local calendar date, with debounced search (recipient, note, category, reference code) and combined date/category/type filters.
 - Transaction details, editing (including source/reference preservation for imported records), and single-record deletion with confirmation.
@@ -33,6 +33,14 @@ Stage 11 adds category reminders: a local notification asks for a category when 
 Stage 12 lets any transaction be marked as a transfer between your own accounts, and changed back. Transfers stay out of the totals; their fees do not.
 
 Stage 13 adds own accounts: a recipient rule can say that a name is your own account, so later transactions with it are recorded as transfers automatically. Such transfers are filed under `Self transfer`, and choosing that category always makes a transaction a transfer.
+
+Stage 14 adds reports and the remaining settings:
+
+- **Reports:** income against expenses for 3, 6 or 12 months, spending by category compared with the month before, and a day-by-day spending trend. A running month is compared with the same days of the previous one. Totals follow the same rules as the dashboard.
+- **Categories:** add, rename, recolor and remove categories. Removing one moves its transactions and recipient rules to a category you choose. Categories the app fills in itself keep their name.
+- **Currency:** choose the currency of the totals, the reports and new manual transactions (KES by default). Nothing is ever converted.
+- **Export:** save every transaction as a CSV file.
+- **App lock:** a PIN of 4 to 8 digits, optionally with a fingerprint. Only a salted PBKDF2 hash is stored, and repeated wrong attempts have to wait. A forgotten PIN can be replaced with the phone's own screen lock, if it had one when the PIN was set.
 
 Only formats backed by a real template are recognised: the Co-operative Bank confirmation, outgoing M-Pesa, bill-payment and card-payment shapes. Other banks' messages are allowlisted and, when clearly financial, held for review rather than guessed at. Category-management UI and reports remain placeholders.
 

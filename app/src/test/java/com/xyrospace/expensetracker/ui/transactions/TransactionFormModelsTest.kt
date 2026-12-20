@@ -307,4 +307,11 @@ class TransactionFormModelsTest {
         val chosen = editing("Food").withType(TransactionType.TRANSFER).withCategory("Other")
         assertEquals(TransactionType.TRANSFER, chosen.type)
     }
+
+    @Test
+    fun theMainCurrencyIsForNewEntriesOnly() {
+        val new = TransactionFormState(mainCurrency = "USD")
+        assertEquals("USD", buildNewTransaction(new, 100L, "Food", 1_000L).currency)
+        assertEquals("KES", editing("Food").copy(mainCurrency = "USD").currency)
+    }
 }

@@ -62,6 +62,18 @@ class HomeDashboardModelsTest {
             totals,
         )
         assertEquals("USD\u00A068.65", formatMoney(6_865L, "USD"))
+
+        // With another main currency, shillings are the ones listed apart.
+        assertEquals(
+            listOf(OtherCurrencyTotal("KES", incomeMinor = 0L, expensesMinor = 70L)),
+            otherCurrencyTotals(
+                listOf(
+                    MonthlyAmountRow("expense", "Food", "KES", 70L),
+                    MonthlyAmountRow("expense", "Food", "USD", 90L),
+                ),
+                mainCurrency = "USD",
+            ),
+        )
     }
 
     @Test

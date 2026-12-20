@@ -4,11 +4,13 @@ import android.content.Context
 import androidx.room.Room
 import com.xyrospace.expensetracker.data.local.CategoryDao
 import com.xyrospace.expensetracker.data.local.CategorySeedCallback
+import com.xyrospace.expensetracker.data.local.CategoryUsageDao
 import com.xyrospace.expensetracker.data.local.ExpenseTrackerDatabase
 import com.xyrospace.expensetracker.data.local.MpesaReviewRecordDao
 import com.xyrospace.expensetracker.data.local.PendingReferenceDao
 import com.xyrospace.expensetracker.data.local.PendingReversalDao
 import com.xyrospace.expensetracker.data.local.RecipientRuleDao
+import com.xyrospace.expensetracker.data.local.ReportDao
 import com.xyrospace.expensetracker.data.local.RoomTransactionRunner
 import com.xyrospace.expensetracker.data.local.TransactionDao
 import com.xyrospace.expensetracker.data.local.TransactionReferenceDao
@@ -46,6 +48,13 @@ object DatabaseModule {
 
     @Provides
     fun provideCategoryDao(database: ExpenseTrackerDatabase): CategoryDao = database.categoryDao()
+
+    @Provides
+    fun provideCategoryUsageDao(database: ExpenseTrackerDatabase): CategoryUsageDao =
+        database.categoryUsageDao()
+
+    @Provides
+    fun provideReportDao(database: ExpenseTrackerDatabase): ReportDao = database.reportDao()
 
     @Provides
     fun provideRecipientRuleDao(database: ExpenseTrackerDatabase): RecipientRuleDao =

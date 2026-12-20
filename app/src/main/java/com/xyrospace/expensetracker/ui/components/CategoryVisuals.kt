@@ -12,20 +12,30 @@ import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.MedicalServices
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Percent
+import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.Savings
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -49,6 +59,19 @@ fun parseCategoryColor(hex: String): Color = try {
 fun incomeAmountColor(): Color =
     if (isSystemInDarkTheme()) Color(0xFF81C784) else Color(0xFF2E7D32)
 
+/** Icons a category can be given. Every one is known to [categoryIconFor]. */
+val categoryIconChoices: List<String> = listOf(
+    "star", "restaurant", "local_cafe", "directions_bus", "flight", "shopping_bag", "receipt_long",
+    "phone_android", "medical_services", "fitness_center", "movie", "school", "home", "build", "work",
+    "payments", "savings", "groups", "child_care", "pets", "card_giftcard", "favorite", "more_horiz",
+)
+
+/** Dark enough for a white check mark, and the same tones the built-in categories use. */
+val categoryColorChoices: List<String> = listOf(
+    "#1565C0", "#C62828", "#AD1457", "#6A1B9A", "#4527A0", "#283593", "#00838F", "#00695C",
+    "#2E7D32", "#558B2F", "#EF6C00", "#5D4037", "#546E7A",
+)
+
 fun categoryIconFor(icon: String): ImageVector = when (icon) {
     "restaurant" -> Icons.Filled.Restaurant
     "directions_bus" -> Icons.Filled.DirectionsBus
@@ -68,6 +91,16 @@ fun categoryIconFor(icon: String): ImageVector = when (icon) {
     "savings" -> Icons.Filled.Savings
     "autorenew" -> Icons.Filled.Autorenew
     "swap_horiz" -> Icons.Filled.SwapHoriz
+    "flight" -> Icons.Filled.Flight
+    "work" -> Icons.Filled.Work
+    "fitness_center" -> Icons.Filled.FitnessCenter
+    "pets" -> Icons.Filled.Pets
+    "card_giftcard" -> Icons.Filled.CardGiftcard
+    "local_cafe" -> Icons.Filled.LocalCafe
+    "child_care" -> Icons.Filled.ChildCare
+    "build" -> Icons.Filled.Build
+    "favorite" -> Icons.Filled.Favorite
+    "star" -> Icons.Filled.Star
     else -> Icons.AutoMirrored.Filled.HelpOutline
 }
 

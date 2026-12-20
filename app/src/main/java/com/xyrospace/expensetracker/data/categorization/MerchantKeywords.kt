@@ -40,6 +40,8 @@ object MerchantKeywords {
         "Health" to listOf("Goodlife Pharmacy", "MyDawa"),
     )
 
+    val categoryNames: Set<String> get() = categories.map { it.first }.toSet()
+
     /** The category for [merchant], or null when the payment or the name is not recognised. */
     fun categoryFor(messageType: String, merchant: String): String? {
         if (messageType !in businessPayments) return null

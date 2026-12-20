@@ -1,7 +1,5 @@
 package com.xyrospace.expensetracker.ui.navigation
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -10,7 +8,6 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -20,6 +17,8 @@ import androidx.compose.material3.Text
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.xyrospace.expensetracker.ui.home.HomeScreen
 import com.xyrospace.expensetracker.ui.home.HomeViewModel
+import com.xyrospace.expensetracker.ui.reports.ReportsScreen
+import com.xyrospace.expensetracker.ui.settings.CategoriesScreen
 import com.xyrospace.expensetracker.ui.settings.SettingsScreen
 import com.xyrospace.expensetracker.ui.transactions.TransactionDetailScreen
 import com.xyrospace.expensetracker.ui.transactions.TransactionFormScreen
@@ -29,7 +28,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.navigation.NavHostController
@@ -49,6 +47,7 @@ private object Routes {
     const val ADD = "add"
     const val REPORTS = "reports"
     const val SETTINGS = "settings"
+    const val CATEGORIES = "settings/categories"
 
     const val TRANSACTION_DETAIL = "transaction/{transactionId}"
     const val TRANSACTION_EDIT = "transaction/{transactionId}/edit"
@@ -92,7 +91,8 @@ fun ExpenseTrackerApp(
                 destinations.forEach { destination ->
                     val selected = currentDestination?.hierarchy?.any {
                         it.route == destination.route
-                    } == true || (isTransactionRoute && destination.route == Routes.HISTORY)
+                    } == true || (isTransactionRoute && destination.route == Routes.HISTORY) ||
+                        (currentRoute == Routes.CATEGORIES && destination.route == Routes.SETTINGS)
                     NavigationBarItem(
                         selected = selected,
                         modifier = Modifier.testTag("tab_${destination.route}"),
@@ -172,10 +172,17 @@ fun ExpenseTrackerApp(
                 )
             }
             composable(Routes.REPORTS) {
-                PlaceholderScreen(title = "Reports", testTag = "screen_reports")
+                ReportsScreen()
             }
             composable(Routes.SETTINGS) {
-                SettingsScreen()
+                SettingsScreen(
+                    onOpenCategories = {
+                        navController.navigate(Routes.CATEGORIES) { launchSingleTop = true }
+                    },
+                )
+            }
+            composable(Routes.CATEGORIES) {
+                CategoriesScreen(onNavigateBack = { navController.popBackStack() })
             }
         }
         // Below NavHost on purpose: the graph must exist before anything can be opened.
@@ -191,20 +198,5 @@ fun ExpenseTrackerApp(
 private fun NavHostController.returnToHistory() {
     if (!popBackStack(Routes.HISTORY, inclusive = false)) {
         navigate(Routes.HISTORY) { launchSingleTop = true }
-    }
-}
-
-@Composable
-private fun PlaceholderScreen(title: String, testTag: String) {
-    Box(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.testTag(testTag),
-        )
     }
 }

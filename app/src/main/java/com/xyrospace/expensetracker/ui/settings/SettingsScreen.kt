@@ -81,6 +81,7 @@ import com.xyrospace.expensetracker.ui.components.CategoryAvatar
 
 @Composable
 fun SettingsScreen(
+    onOpenCategories: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -166,6 +167,7 @@ fun SettingsScreen(
                 openNotificationSettings()
             }
         },
+        general = { GeneralSettings(onOpenCategories) },
         modifier = modifier,
     )
 }
@@ -208,6 +210,7 @@ fun SettingsContent(
     onRemoveKeywordDismiss: () -> Unit = {},
     ruleActions: RuleActions = RuleActions(),
     onRemindersClick: () -> Unit = {},
+    general: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize().testTag("screen_settings")) {
@@ -229,6 +232,7 @@ fun SettingsContent(
                 state.errorMessage?.let { message ->
                     item { ErrorCard(message) }
                 }
+                item { general() }
                 item { SectionHeader("SMS Tracking") }
                 item {
                     SmsTrackingCard(

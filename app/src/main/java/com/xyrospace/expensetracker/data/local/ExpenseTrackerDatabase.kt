@@ -24,6 +24,8 @@ import com.xyrospace.expensetracker.data.model.TransactionEntity
 abstract class ExpenseTrackerDatabase : RoomDatabase() {
     abstract fun transactionDao(): TransactionDao
     abstract fun categoryDao(): CategoryDao
+    abstract fun categoryUsageDao(): CategoryUsageDao
+    abstract fun reportDao(): ReportDao
     abstract fun recipientRuleDao(): RecipientRuleDao
     abstract fun pendingReversalDao(): PendingReversalDao
     abstract fun mpesaReviewRecordDao(): MpesaReviewRecordDao

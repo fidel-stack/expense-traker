@@ -15,6 +15,7 @@ import com.xyrospace.expensetracker.data.model.MessageTypes
 import com.xyrospace.expensetracker.data.model.TransactionEntity
 import com.xyrospace.expensetracker.data.model.TransactionSource
 import com.xyrospace.expensetracker.data.model.TransactionType
+import com.xyrospace.expensetracker.data.preferences.CurrencyRepository
 import com.xyrospace.expensetracker.data.preferences.SmsPreferencesRepository
 import com.xyrospace.expensetracker.data.preferences.SubscriptionKeywordRepository
 import com.xyrospace.expensetracker.data.repository.CategoryRepository
@@ -51,6 +52,7 @@ class RecipientRuleFlowTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val preferencesFile = File.createTempFile("rule-flow", ".preferences_pb", context.cacheDir)
+    private val dataStore by lazy { PreferenceDataStoreFactory.create(scope = scope) { preferencesFile } }
     private lateinit var database: ExpenseTrackerDatabase
     private lateinit var ruleDao: RecipientRuleDao
     private val dismissed = mutableListOf<Long>()
@@ -101,6 +103,7 @@ class RecipientRuleFlowTest {
             RecipientRuleRepository(ruleDao),
             RoomTransactionRunner(database),
             prompt,
+            CurrencyRepository(dataStore),
             SavedStateHandle(mapOf(AddTransactionViewModel.TRANSACTION_ID_ARG to id)),
         )
         viewModel.await { it.existing != null && it.categories.isNotEmpty() }
@@ -296,7 +299,6 @@ class RecipientRuleFlowTest {
 
     @Test
     fun settingsAddsEditsRefusesDuplicatesAndRemovesRules() = runBlocking {
-        val dataStore = PreferenceDataStoreFactory.create(scope = scope) { preferencesFile }
         val settings = SettingsViewModel(
             SmsPreferencesRepository(dataStore),
             SmsPermissionManager(context),

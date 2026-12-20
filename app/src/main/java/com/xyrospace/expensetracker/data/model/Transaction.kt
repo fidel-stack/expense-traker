@@ -7,8 +7,8 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.xyrospace.expensetracker.data.local.CategoryEntity
 
-/** The currency every total is reported in. Other currencies are never converted or mixed in. */
-const val HOME_CURRENCY = "KES"
+/** The currency totals are reported in until another is chosen. Nothing is ever converted. */
+const val DEFAULT_CURRENCY = "KES"
 
 /**
  * [messageType] is the canonical Stage 6 M-Pesa message identity. Manual records and legacy rows

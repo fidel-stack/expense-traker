@@ -4,8 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.xyrospace.expensetracker.data.local.CategoryExpenseRow
 import com.xyrospace.expensetracker.data.local.CategoryEntity
-import com.xyrospace.expensetracker.data.model.HOME_CURRENCY
 import com.xyrospace.expensetracker.data.model.TransactionEntity
+import com.xyrospace.expensetracker.data.preferences.CurrencyRepository
 import com.xyrospace.expensetracker.data.repository.CategoryRepository
 import com.xyrospace.expensetracker.data.repository.TransactionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 class HomeViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val categoryRepository: CategoryRepository,
+    private val currencyRepository: CurrencyRepository,
 ) : ViewModel() {
     private val _selectedMonth = MutableStateFlow(YearMonth.now())
     val selectedMonth: StateFlow<YearMonth> = _selectedMonth.asStateFlow()
@@ -55,8 +56,9 @@ class HomeViewModel @Inject constructor(
                         range.endExclusive,
                     ),
                     categoryRepository.observeAll(),
-                ) { monthlyRows, recent, reviewCount, categories ->
-                    val byType = monthlyRows.filter { it.currency == HOME_CURRENCY }
+                    currencyRepository.currency,
+                ) { monthlyRows, recent, reviewCount, categories, currency ->
+                    val byType = monthlyRows.filter { it.currency == currency }
                     val income = byType.asSequence()
                         .filter { it.type == "income" }
                         .fold(0L) { total, row -> safeAdd(total, row.amount) }
@@ -75,9 +77,10 @@ class HomeViewModel @Inject constructor(
                         .sortedWith(compareByDescending<CategoryExpenseRow> { it.amount }.thenBy { it.category })
                     HomeDashboardUiState(
                         selectedMonth = month,
+                        currency = currency,
                         incomeMinor = income,
                         expensesMinor = expenses,
-                        otherCurrencies = otherCurrencyTotals(monthlyRows),
+                        otherCurrencies = otherCurrencyTotals(monthlyRows, currency),
                         categorySpending = buildCategorySpending(byCategory, categories, expenses),
                         categories = categories,
                         recentTransactions = recent,
