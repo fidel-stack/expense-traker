@@ -4,45 +4,48 @@ import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Password
+import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import com.xyrospace.expensetracker.data.preferences.CurrencyRepository
+import com.xyrospace.expensetracker.data.preferences.ThemeMode
 import com.xyrospace.expensetracker.security.AppLockRepository
 import java.time.LocalDate
 import java.util.Currency
@@ -50,7 +53,7 @@ import java.util.Locale
 
 /** Everything the general section can ask for. */
 class GeneralSettingsActions(
-    val onCategories: () -> Unit = {},
+    val onThemeSelected: (ThemeMode) -> Unit = {},
     val onCurrency: () -> Unit = {},
     val onCurrencySelected: (String) -> Unit = {},
     val onCurrenciesDismiss: () -> Unit = {},
@@ -63,28 +66,16 @@ class GeneralSettingsActions(
     val onPinDismiss: () -> Unit = {},
 )
 
+/** Connects the rows to [viewModel], including Android's own window for choosing a file. */
 @Composable
-fun GeneralSettings(
-    onOpenCategories: () -> Unit,
-    viewModel: GeneralSettingsViewModel = hiltViewModel(),
-) {
-    val state by viewModel.uiState.collectAsState()
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshDevice()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+internal fun rememberGeneralSettingsActions(viewModel: GeneralSettingsViewModel): GeneralSettingsActions {
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv"),
     ) { destination -> destination?.let(viewModel::export) }
 
-    GeneralSettingsContent(
-        state = state,
-        actions = GeneralSettingsActions(
-            onCategories = onOpenCategories,
+    return remember(viewModel, exportLauncher) {
+        GeneralSettingsActions(
+            onThemeSelected = viewModel::onThemeSelected,
             onCurrency = viewModel::onCurrencyClick,
             onCurrencySelected = viewModel::onCurrencySelected,
             onCurrenciesDismiss = viewModel::dismissCurrencies,
@@ -101,46 +92,73 @@ fun GeneralSettings(
             onPinChange = viewModel::onPinDialogChange,
             onPinConfirm = viewModel::confirmPinDialog,
             onPinDismiss = viewModel::dismissPinDialog,
-        ),
-    )
+        )
+    }
 }
 
 @Composable
-fun GeneralSettingsContent(state: GeneralSettingsState, actions: GeneralSettingsActions) {
-    Column(Modifier.fillMaxWidth()) {
+internal fun GeneralSection(
+    state: GeneralSettingsState,
+    actions: GeneralSettingsActions,
+    onOpenCategories: () -> Unit,
+) {
+    SettingsSection("General") {
         SettingsRow(
-            title = "Categories",
-            detail = "Add, rename, recolor or remove categories.",
-            modifier = Modifier.clickable(onClick = actions.onCategories).testTag("open_categories"),
+            icon = Icons.Filled.DarkMode,
+            title = "Appearance",
+            detail = when (state.themeMode) {
+                ThemeMode.SYSTEM -> "Follows your phone."
+                ThemeMode.LIGHT -> "Always light."
+                ThemeMode.DARK -> "Always dark."
+            },
         )
-        HorizontalDivider()
-        SettingsRow(
+        Row(
+            modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 6.dp).selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ThemeMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = mode == state.themeMode,
+                    onClick = { actions.onThemeSelected(mode) },
+                    label = {
+                        Text(
+                            when (mode) {
+                                ThemeMode.SYSTEM -> "Auto"
+                                ThemeMode.LIGHT -> "Light"
+                                ThemeMode.DARK -> "Dark"
+                            },
+                        )
+                    },
+                    modifier = Modifier.testTag("theme_${mode.storageValue}"),
+                )
+            }
+        }
+        SettingsDivider()
+        SettingsLinkRow(
+            icon = Icons.Filled.Payments,
             title = "Currency",
             detail = "Used for your totals, reports and new manual transactions.",
-            modifier = Modifier.clickable(onClick = actions.onCurrency).testTag("open_currency"),
-        ) {
-            Text(
-                text = state.currency,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.testTag("current_currency"),
-            )
-        }
-        HorizontalDivider()
-        SettingsRow(
-            title = "Export to CSV",
-            detail = when {
-                state.isExporting -> "Exporting…"
-                state.exportMessage != null -> state.exportMessage
-                else -> "Save all transactions as a file for a spreadsheet. The app lock doesn't " +
-                    "protect that file."
-            },
-            modifier = Modifier
-                .clickable(enabled = !state.isExporting, onClick = actions.onExport)
-                .testTag("export_csv"),
+            value = state.currency,
+            valueTag = "current_currency",
+            onClick = actions.onCurrency,
+            tag = "open_currency",
         )
-        HorizontalDivider()
-        SwitchRow(
+        SettingsDivider()
+        SettingsLinkRow(
+            icon = Icons.Filled.Category,
+            title = "Categories",
+            detail = "Add, rename, recolor or remove categories.",
+            onClick = onOpenCategories,
+            tag = "open_categories",
+        )
+    }
+}
+
+@Composable
+internal fun SecuritySection(state: GeneralSettingsState, actions: GeneralSettingsActions) {
+    SettingsSection("Security and data") {
+        SettingsSwitchRow(
+            icon = Icons.Filled.Lock,
             title = "App lock",
             detail = if (state.lock.isEnabled) {
                 "On. The app locks whenever you leave it."
@@ -152,7 +170,9 @@ fun GeneralSettingsContent(state: GeneralSettingsState, actions: GeneralSettings
             tag = "app_lock_switch",
         )
         if (state.lock.isEnabled) {
-            SwitchRow(
+            SettingsDivider()
+            SettingsSwitchRow(
+                icon = Icons.Filled.Fingerprint,
                 title = "Unlock with fingerprint",
                 detail = if (state.canUseBiometrics) {
                     "Any fingerprint saved on this phone can open the app. Your PIN keeps working."
@@ -164,61 +184,36 @@ fun GeneralSettingsContent(state: GeneralSettingsState, actions: GeneralSettings
                 onCheckedChange = actions.onBiometricsToggled,
                 tag = "app_lock_biometrics",
             )
-            SettingsRow(
+            SettingsDivider()
+            SettingsLinkRow(
+                icon = Icons.Filled.Password,
                 title = "Change PIN",
                 detail = null,
-                modifier = Modifier.clickable(onClick = actions.onChangePin).testTag("change_pin"),
+                onClick = actions.onChangePin,
+                tag = "change_pin",
             )
         }
+        SettingsDivider()
+        SettingsRow(
+            icon = Icons.Filled.FileDownload,
+            title = "Export to CSV",
+            detail = when {
+                state.isExporting -> "Exporting…"
+                state.exportMessage != null -> state.exportMessage
+                else -> "Save all transactions as a file for a spreadsheet. The app lock doesn't " +
+                    "protect that file."
+            },
+            modifier = Modifier
+                .clickable(enabled = !state.isExporting, onClick = actions.onExport)
+                .testTag("export_csv"),
+        )
     }
+}
+
+@Composable
+internal fun GeneralSettingsDialogs(state: GeneralSettingsState, actions: GeneralSettingsActions) {
     if (state.showCurrencies) CurrencyDialog(state.currency, actions)
     state.pinDialog?.let { PinDialog(it, state, actions) }
-}
-
-@Composable
-private fun SettingsRow(
-    title: String,
-    detail: String?,
-    modifier: Modifier = Modifier,
-    trailing: @Composable () -> Unit = {},
-) {
-    Row(
-        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            detail?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        trailing()
-    }
-}
-
-@Composable
-private fun SwitchRow(
-    title: String,
-    detail: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    tag: String,
-    enabled: Boolean = true,
-) {
-    SettingsRow(
-        title = title,
-        detail = detail,
-        modifier = Modifier
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
-            .testTag(tag),
-    ) {
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
-    }
 }
 
 @Composable

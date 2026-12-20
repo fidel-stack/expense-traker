@@ -63,6 +63,7 @@ import com.xyrospace.expensetracker.ui.components.categoryColorChoices
 import com.xyrospace.expensetracker.ui.components.categoryIconChoices
 import com.xyrospace.expensetracker.ui.components.categoryIconFor
 import com.xyrospace.expensetracker.ui.components.parseCategoryColor
+import com.xyrospace.expensetracker.ui.navigation.LocalBottomBarSpace
 
 /** Everything the category manager can ask for. */
 class CategoryActions(
@@ -123,7 +124,7 @@ fun CategoriesContent(state: CategoriesUiState, actions: CategoryActions) {
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("categories_list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp + LocalBottomBarSpace.current),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             item {

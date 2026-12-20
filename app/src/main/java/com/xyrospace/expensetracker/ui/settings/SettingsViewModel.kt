@@ -61,6 +61,9 @@ data class SettingsUiState(
     val allowedSenders: List<AllowedSender> = emptyList(),
     val showPrivacyDisclosure: Boolean = false,
     val showPermissionBlockedDialog: Boolean = false,
+    val showRemovalPendingDialog: Boolean = false,
+    /** Whether this Android version lets the app give the SMS permission back by itself. */
+    val appCanRemoveAccess: Boolean = false,
     val addSenderDialog: AddSenderDialogState? = null,
     val senderPendingRemoval: AllowedSender? = null,
     /** Merchant keywords that categorise a payment as `Subscriptions`. */
@@ -86,15 +89,24 @@ data class SettingsUiState(
     val permissionStatusLabel: String
         get() = when (permissionStatus) {
             SmsPermissionStatus.GRANTED -> "Granted"
+            SmsPermissionStatus.REMOVAL_PENDING -> "Being removed"
             SmsPermissionStatus.NOT_GRANTED -> "Not granted"
             SmsPermissionStatus.DENIED_PERMANENTLY -> "Blocked by Android"
             SmsPermissionStatus.RESTRICTED -> "Restricted"
         }
 
+    /** The permission is still held although tracking, its only use, is off. */
+    private val holdsUnusedAccess: Boolean
+        get() = permissionStatus == SmsPermissionStatus.GRANTED && !monitoringPreferenceEnabled
+
+    val canRemoveSmsAccess: Boolean
+        get() = holdsUnusedAccess && appCanRemoveAccess
+
     val canOpenAppSettings: Boolean
         get() = permissionStatus == SmsPermissionStatus.NOT_GRANTED ||
             permissionStatus == SmsPermissionStatus.DENIED_PERMANENTLY ||
-            permissionStatus == SmsPermissionStatus.RESTRICTED
+            permissionStatus == SmsPermissionStatus.RESTRICTED ||
+            (holdsUnusedAccess && !appCanRemoveAccess)
 }
 
 @HiltViewModel
@@ -110,6 +122,7 @@ class SettingsViewModel @Inject constructor(
     private data class DialogState(
         val showPrivacyDisclosure: Boolean = false,
         val showPermissionBlocked: Boolean = false,
+        val showRemovalPending: Boolean = false,
         val addSender: AddSenderDialogState? = null,
         val pendingRemoval: AllowedSender? = null,
         val addKeyword: AddKeywordDialogState? = null,
@@ -149,6 +162,8 @@ class SettingsViewModel @Inject constructor(
             allowedSenders = preferences.allowedSenders,
             showPrivacyDisclosure = dialog.showPrivacyDisclosure,
             showPermissionBlockedDialog = dialog.showPermissionBlocked,
+            showRemovalPendingDialog = dialog.showRemovalPending,
+            appCanRemoveAccess = permissionManager.canRemoveAccess,
             addSenderDialog = dialog.addSender,
             senderPendingRemoval = dialog.pendingRemoval,
             subscriptionKeywords = categorization.keywords,
@@ -200,12 +215,13 @@ class SettingsViewModel @Inject constructor(
 
     fun onMonitoringToggled(requested: Boolean) {
         if (!requested) {
-            setMonitoringPreference(false)
+            turnOffMonitoring()
             return
         }
         when (uiState.value.permissionStatus) {
             SmsPermissionStatus.GRANTED -> setMonitoringPreference(true)
             SmsPermissionStatus.NOT_GRANTED -> dialogs.update { it.copy(showPrivacyDisclosure = true) }
+            SmsPermissionStatus.REMOVAL_PENDING -> dialogs.update { it.copy(showRemovalPending = true) }
             // The system will not show a dialog again; point the user at app settings instead.
             SmsPermissionStatus.DENIED_PERMANENTLY,
             SmsPermissionStatus.RESTRICTED,
@@ -246,6 +262,10 @@ class SettingsViewModel @Inject constructor(
 
     fun dismissPermissionBlockedDialog() {
         dialogs.update { it.copy(showPermissionBlocked = false) }
+    }
+
+    fun dismissRemovalPendingDialog() {
+        dialogs.update { it.copy(showRemovalPending = false) }
     }
 
     fun appSettingsIntent(): Intent = permissionManager.appSettingsIntent()
@@ -516,6 +536,23 @@ class SettingsViewModel @Inject constructor(
                 errorMessage.value = "Couldn't remove this rule. Please try again."
             }
             dismissRemoveRuleDialog()
+        }
+    }
+
+    /** Stops tracking at once, then gives the permission back, because nothing else needs it. */
+    private fun turnOffMonitoring() {
+        viewModelScope.launch {
+            try {
+                preferencesRepository.setMonitoringEnabled(false)
+                if (permissionManager.removeAccess()) {
+                    permissionStatus.value = SmsPermissionStatus.REMOVAL_PENDING
+                    preferencesRepository.forgetPermissionRequest()
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                errorMessage.value = "Couldn't update SMS tracking. Please try again."
+            }
         }
     }
 

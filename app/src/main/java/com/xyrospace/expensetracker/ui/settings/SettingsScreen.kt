@@ -6,11 +6,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,74 +13,71 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Rule
 import androidx.compose.material.icons.filled.AccountBalance
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.xyrospace.expensetracker.data.categorization.MerchantCategoryResolver
-import com.xyrospace.expensetracker.data.local.CategoryEntity
-import com.xyrospace.expensetracker.data.local.RecipientRuleEntity
-import com.xyrospace.expensetracker.sms.AllowedSender
 import com.xyrospace.expensetracker.sms.SmsPermissionStatus
-import com.xyrospace.expensetracker.ui.components.CategoryAvatar
+import com.xyrospace.expensetracker.ui.navigation.LocalBottomBarSpace
+import kotlin.system.exitProcess
+
+/** The pages that are opened from the main settings page. */
+enum class SettingsPage { CATEGORIES, SENDERS, RULES, KEYWORDS }
+
+/** Everything the main page can ask for outside its general rows. */
+class SettingsActions(
+    val onOpenPage: (SettingsPage) -> Unit = {},
+    val onMonitoringToggled: (Boolean) -> Unit = {},
+    val onPrivacyDisclosureAccepted: () -> Unit = {},
+    val onPrivacyDisclosureDismissed: () -> Unit = {},
+    val onRemoveSmsAccess: () -> Unit = {},
+    val onRemovalPendingDismissed: () -> Unit = {},
+    val onCloseApp: () -> Unit = {},
+    val onOpenAppSettings: () -> Unit = {},
+    val onPermissionBlockedDismissed: () -> Unit = {},
+    val onReminders: () -> Unit = {},
+)
 
 @Composable
 fun SettingsScreen(
-    onOpenCategories: () -> Unit = {},
+    onOpenPage: (SettingsPage) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = hiltViewModel(),
+    generalViewModel: GeneralSettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsState()
+    val general by generalViewModel.uiState.collectAsState()
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -115,6 +107,7 @@ fun SettingsScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshPermissionStatus(activity)
                 viewModel.refreshReminders()
+                generalViewModel.refreshDevice()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -123,94 +116,47 @@ fun SettingsScreen(
 
     SettingsContent(
         state = state,
-        onMonitoringToggled = viewModel::onMonitoringToggled,
-        onPrivacyDisclosureAccepted = {
-            viewModel.onPrivacyDisclosureAccepted()
-            permissionLauncher.launch(Manifest.permission.RECEIVE_SMS)
-        },
-        onPrivacyDisclosureDismissed = viewModel::dismissPrivacyDisclosure,
-        onOpenAppSettings = {
-            viewModel.dismissPermissionBlockedDialog()
-            context.startActivity(viewModel.appSettingsIntent())
-        },
-        onPermissionBlockedDismissed = viewModel::dismissPermissionBlockedDialog,
-        onAddSenderClick = viewModel::onAddSenderClick,
-        onAddSenderInputChange = viewModel::onAddSenderInputChange,
-        onAddSenderConfirm = viewModel::confirmAddSender,
-        onAddSenderDismiss = viewModel::dismissAddSenderDialog,
-        onRemoveSenderClick = viewModel::onRemoveSenderClick,
-        onRemoveSenderConfirm = viewModel::confirmRemoveSender,
-        onRemoveSenderDismiss = viewModel::dismissRemoveSenderDialog,
-        onAddKeywordClick = viewModel::onAddKeywordClick,
-        onAddKeywordInputChange = viewModel::onAddKeywordInputChange,
-        onAddKeywordConfirm = viewModel::confirmAddKeyword,
-        onAddKeywordDismiss = viewModel::dismissAddKeywordDialog,
-        onRemoveKeywordClick = viewModel::onRemoveKeywordClick,
-        onRemoveKeywordConfirm = viewModel::confirmRemoveKeyword,
-        onRemoveKeywordDismiss = viewModel::dismissRemoveKeywordDialog,
-        ruleActions = RuleActions(
-            onAdd = viewModel::onAddRuleClick,
-            onEdit = viewModel::onEditRuleClick,
-            onNameChange = viewModel::onRuleNameChange,
-            onCategoryChange = viewModel::onRuleCategoryChange,
-            onOwnAccountChange = viewModel::onRuleOwnAccountChange,
-            onConfirm = viewModel::confirmRule,
-            onDismiss = viewModel::dismissRuleDialog,
-            onRemove = viewModel::onRemoveRuleClick,
-            onRemoveConfirm = viewModel::confirmRemoveRule,
-            onRemoveDismiss = viewModel::dismissRemoveRuleDialog,
+        actions = SettingsActions(
+            onOpenPage = onOpenPage,
+            onMonitoringToggled = viewModel::onMonitoringToggled,
+            onPrivacyDisclosureAccepted = {
+                viewModel.onPrivacyDisclosureAccepted()
+                permissionLauncher.launch(Manifest.permission.RECEIVE_SMS)
+            },
+            onPrivacyDisclosureDismissed = viewModel::dismissPrivacyDisclosure,
+            onRemoveSmsAccess = { viewModel.onMonitoringToggled(false) },
+            onRemovalPendingDismissed = viewModel::dismissRemovalPendingDialog,
+            onCloseApp = {
+                viewModel.dismissRemovalPendingDialog()
+                activity?.finishAndRemoveTask()
+                // Android waits for the process to end, which could take it minutes by itself.
+                exitProcess(0)
+            },
+            onOpenAppSettings = {
+                viewModel.dismissPermissionBlockedDialog()
+                context.startActivity(viewModel.appSettingsIntent())
+            },
+            onPermissionBlockedDismissed = viewModel::dismissPermissionBlockedDialog,
+            onReminders = {
+                if (viewModel.needsNotificationPermission()) {
+                    notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    openNotificationSettings()
+                }
+            },
         ),
-        onRemindersClick = {
-            if (viewModel.needsNotificationPermission()) {
-                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                openNotificationSettings()
-            }
-        },
-        general = { GeneralSettings(onOpenCategories) },
+        general = general,
+        generalActions = rememberGeneralSettingsActions(generalViewModel),
         modifier = modifier,
     )
 }
 
-/** Everything the recipient-rule section can ask for. */
-class RuleActions(
-    val onAdd: () -> Unit = {},
-    val onEdit: (RecipientRuleEntity) -> Unit = {},
-    val onNameChange: (String) -> Unit = {},
-    val onCategoryChange: (String) -> Unit = {},
-    val onOwnAccountChange: (Boolean) -> Unit = {},
-    val onConfirm: () -> Unit = {},
-    val onDismiss: () -> Unit = {},
-    val onRemove: (RecipientRuleEntity) -> Unit = {},
-    val onRemoveConfirm: () -> Unit = {},
-    val onRemoveDismiss: () -> Unit = {},
-)
-
 @Composable
 fun SettingsContent(
     state: SettingsUiState,
-    onMonitoringToggled: (Boolean) -> Unit,
-    onPrivacyDisclosureAccepted: () -> Unit,
-    onPrivacyDisclosureDismissed: () -> Unit,
-    onOpenAppSettings: () -> Unit,
-    onPermissionBlockedDismissed: () -> Unit,
-    onAddSenderClick: () -> Unit,
-    onAddSenderInputChange: (String) -> Unit,
-    onAddSenderConfirm: () -> Unit,
-    onAddSenderDismiss: () -> Unit,
-    onRemoveSenderClick: (AllowedSender) -> Unit,
-    onRemoveSenderConfirm: () -> Unit,
-    onRemoveSenderDismiss: () -> Unit,
-    onAddKeywordClick: () -> Unit = {},
-    onAddKeywordInputChange: (String) -> Unit = {},
-    onAddKeywordConfirm: () -> Unit = {},
-    onAddKeywordDismiss: () -> Unit = {},
-    onRemoveKeywordClick: (String) -> Unit = {},
-    onRemoveKeywordConfirm: () -> Unit = {},
-    onRemoveKeywordDismiss: () -> Unit = {},
-    ruleActions: RuleActions = RuleActions(),
-    onRemindersClick: () -> Unit = {},
-    general: @Composable () -> Unit = {},
+    actions: SettingsActions,
+    general: GeneralSettingsState,
+    generalActions: GeneralSettingsActions,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize().testTag("screen_settings")) {
@@ -219,8 +165,13 @@ fun SettingsContent(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag("settings_list"),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    top = 16.dp,
+                    end = 16.dp,
+                    bottom = 16.dp + LocalBottomBarSpace.current,
+                ),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 item {
                     Text(
@@ -232,229 +183,64 @@ fun SettingsContent(
                 state.errorMessage?.let { message ->
                     item { ErrorCard(message) }
                 }
-                item { general() }
-                item { SectionHeader("SMS Tracking") }
                 item {
-                    SmsTrackingCard(
-                        state = state,
-                        onMonitoringToggled = onMonitoringToggled,
-                        onOpenAppSettings = onOpenAppSettings,
+                    GeneralSection(
+                        state = general,
+                        actions = generalActions,
+                        onOpenCategories = { actions.onOpenPage(SettingsPage.CATEGORIES) },
                     )
                 }
-                item { PrivacyCard() }
-                item { SectionHeader("Category Reminders") }
-                item {
-                    RemindersRow(enabled = state.remindersEnabled, onClick = onRemindersClick)
-                }
-                item { SectionHeader("Allowed SMS Senders") }
-                item {
-                    Text(
-                        text = "Manage which institutions can have their messages processed.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (state.allowedSenders.isEmpty()) {
-                    item { EmptyAllowlistCard() }
-                }
-                // Keys are namespaced: a sender and a keyword can have the same text, and equal keys
-                // in one LazyColumn crash it.
-                items(state.allowedSenders, key = { "sender-${it.senderId}" }) { sender ->
-                    SenderRow(sender = sender, onRemove = { onRemoveSenderClick(sender) })
-                }
-                item {
-                    OutlinedButton(
-                        onClick = onAddSenderClick,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("add_sender_button"),
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add Sender")
-                    }
-                }
-                item { SectionHeader("Recipient Rules") }
-                item {
-                    Text(
-                        text = "New payments to these recipients always get the category you " +
-                            "chose, ahead of keywords and recurring payments. Your own accounts " +
-                            "are recorded as transfers. You can also save a rule while editing a " +
-                            "transaction.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                items(state.recipientRules, key = { "rule-${it.id}" }) { rule ->
-                    RuleRow(
-                        rule = rule,
-                        onEdit = { ruleActions.onEdit(rule) },
-                        onRemove = { ruleActions.onRemove(rule) },
-                    )
-                }
-                item {
-                    OutlinedButton(
-                        onClick = ruleActions.onAdd,
-                        modifier = Modifier.fillMaxWidth().testTag("add_rule_button"),
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add Rule")
-                    }
-                }
-                item { SectionHeader("Subscription Keywords") }
-                item {
-                    Text(
-                        text = "A card or bank payment to a merchant whose name contains one of these " +
-                            "keywords is categorised as Subscriptions. Saved recipient rules " +
-                            "take priority over keywords, and changes only apply to " +
-                            "transactions received afterwards.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (state.subscriptionKeywords.isEmpty()) {
-                    item { EmptyKeywordCard() }
-                }
-                items(state.subscriptionKeywords, key = { "keyword-$it" }) { keyword ->
-                    KeywordRow(keyword = keyword, onRemove = { onRemoveKeywordClick(keyword) })
-                }
-                item {
-                    OutlinedButton(
-                        onClick = onAddKeywordClick,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("add_keyword_button"),
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add Keyword")
-                    }
-                }
-                item { Spacer(Modifier.height(16.dp)) }
+                item { SmsTrackingSection(state, actions) }
+                item { AutomaticCategoriesSection(state, actions) }
+                item { SecuritySection(general, generalActions) }
             }
         }
     }
 
-    state.addSenderDialog?.let { dialog ->
-        AddSenderDialog(
-            dialog = dialog,
-            onInputChange = onAddSenderInputChange,
-            onConfirm = onAddSenderConfirm,
-            onDismiss = onAddSenderDismiss,
-        )
-    }
-    state.senderPendingRemoval?.let { sender ->
-        RemoveSenderDialog(
-            sender = sender,
-            onConfirm = onRemoveSenderConfirm,
-            onDismiss = onRemoveSenderDismiss,
-        )
-    }
-    state.ruleDialog?.let { dialog ->
-        RuleDialog(dialog = dialog, categories = state.ruleCategories, actions = ruleActions)
-    }
-    state.rulePendingRemoval?.let { rule ->
-        RemoveRuleDialog(
-            rule = rule,
-            onConfirm = ruleActions.onRemoveConfirm,
-            onDismiss = ruleActions.onRemoveDismiss,
-        )
-    }
-    state.addKeywordDialog?.let { dialog ->
-        AddKeywordDialog(
-            dialog = dialog,
-            onInputChange = onAddKeywordInputChange,
-            onConfirm = onAddKeywordConfirm,
-            onDismiss = onAddKeywordDismiss,
-        )
-    }
-    state.keywordPendingRemoval?.let { keyword ->
-        RemoveKeywordDialog(
-            keyword = keyword,
-            onConfirm = onRemoveKeywordConfirm,
-            onDismiss = onRemoveKeywordDismiss,
-        )
-    }
+    GeneralSettingsDialogs(general, generalActions)
     if (state.showPrivacyDisclosure) {
         PrivacyDisclosureDialog(
-            onAccept = onPrivacyDisclosureAccepted,
-            onDismiss = onPrivacyDisclosureDismissed,
+            onAccept = actions.onPrivacyDisclosureAccepted,
+            onDismiss = actions.onPrivacyDisclosureDismissed,
         )
     }
     if (state.showPermissionBlockedDialog) {
         PermissionBlockedDialog(
-            onOpenSettings = onOpenAppSettings,
-            onDismiss = onPermissionBlockedDismissed,
+            onOpenSettings = actions.onOpenAppSettings,
+            onDismiss = actions.onPermissionBlockedDismissed,
+        )
+    }
+    if (state.showRemovalPendingDialog) {
+        RemovalPendingDialog(
+            onCloseApp = actions.onCloseApp,
+            onDismiss = actions.onRemovalPendingDismissed,
         )
     }
 }
 
 @Composable
-private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurface,
-    )
-}
-
-@Composable
-private fun SmsTrackingCard(
-    state: SettingsUiState,
-    onMonitoringToggled: (Boolean) -> Unit,
-    onOpenAppSettings: () -> Unit,
-) {
-    val activeColor = MaterialTheme.colorScheme.primary
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "Automatic SMS Tracking",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = if (state.isMonitoringActive) "Enabled" else "Disabled",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (state.isMonitoringActive) {
-                            activeColor
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.testTag("sms_monitoring_status"),
-                    )
-                }
-                Switch(
-                    checked = state.isMonitoringActive,
-                    onCheckedChange = onMonitoringToggled,
-                    modifier = Modifier.testTag("sms_monitoring_switch"),
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "Automatically identify supported M-Pesa and bank transaction messages. " +
-                    "Only approved senders are processed. Your SMS messages remain private and " +
-                    "are never uploaded.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+private fun SmsTrackingSection(state: SettingsUiState, actions: SettingsActions) {
+    Column {
+        SettingsSection("SMS tracking") {
+            SettingsSwitchRow(
+                icon = Icons.Filled.Sms,
+                title = "Automatic SMS tracking",
+                detail = if (state.isMonitoringActive) {
+                    "On. M-Pesa and bank messages are added for you."
+                } else {
+                    "Off. Turn it on to add M-Pesa and bank messages for you."
+                },
+                detailTag = "sms_monitoring_status",
+                checked = state.isMonitoringActive,
+                onCheckedChange = actions.onMonitoringToggled,
+                tag = "sms_monitoring_switch",
             )
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "Permission status",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
+            SettingsDivider()
+            SettingsRow(
+                icon = Icons.Filled.VerifiedUser,
+                title = "SMS permission",
+                detail = permissionExplanation(state),
+            ) {
                 Text(
                     text = state.permissionStatusLabel,
                     style = MaterialTheme.typography.labelLarge,
@@ -463,570 +249,125 @@ private fun SmsTrackingCard(
                     modifier = Modifier.testTag("sms_permission_status"),
                 )
             }
-            PermissionExplanation(state = state, onOpenAppSettings = onOpenAppSettings)
+            if (state.canRemoveSmsAccess) {
+                PermissionButton("Remove SMS access", actions.onRemoveSmsAccess, "sms_remove_access")
+            } else if (state.canOpenAppSettings) {
+                PermissionButton("Open app settings", actions.onOpenAppSettings, "sms_open_app_settings")
+            }
+            SettingsDivider()
+            SettingsLinkRow(
+                icon = Icons.Filled.AccountBalance,
+                title = "Allowed senders",
+                detail = "Banks and services whose messages are read.",
+                value = state.allowedSenders.size.toString(),
+                onClick = { actions.onOpenPage(SettingsPage.SENDERS) },
+                tag = "open_senders",
+            )
         }
+        Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)) {
+            Icon(
+                imageVector = Icons.Filled.Security,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "Messages are processed on this phone. They are never stored in their " +
+                    "original form or uploaded.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AutomaticCategoriesSection(state: SettingsUiState, actions: SettingsActions) {
+    SettingsSection("Automatic categories") {
+        SettingsLinkRow(
+            icon = Icons.AutoMirrored.Filled.Rule,
+            title = "Recipient rules",
+            detail = "Always use the same category for a recipient.",
+            value = state.recipientRules.size.toString(),
+            onClick = { actions.onOpenPage(SettingsPage.RULES) },
+            tag = "open_rules",
+        )
+        SettingsDivider()
+        SettingsLinkRow(
+            icon = Icons.Filled.Autorenew,
+            title = "Subscription keywords",
+            detail = "Recognize subscriptions by the merchant's name.",
+            value = state.subscriptionKeywords.size.toString(),
+            onClick = { actions.onOpenPage(SettingsPage.KEYWORDS) },
+            tag = "open_keywords",
+        )
+        SettingsDivider()
+        SettingsLinkRow(
+            icon = Icons.Filled.Notifications,
+            title = "Category reminders",
+            detail = "A notification asks you when a new transaction has no category.",
+            value = if (state.remindersEnabled) "On" else "Off",
+            valueTag = "reminders_status",
+            onClick = actions.onReminders,
+            tag = "reminders_button",
+        )
     }
 }
 
 @Composable
 private fun permissionStatusColor(status: SmsPermissionStatus) = when (status) {
     SmsPermissionStatus.GRANTED -> MaterialTheme.colorScheme.primary
-    SmsPermissionStatus.NOT_GRANTED -> MaterialTheme.colorScheme.onSurfaceVariant
+    SmsPermissionStatus.REMOVAL_PENDING,
+    SmsPermissionStatus.NOT_GRANTED,
+    -> MaterialTheme.colorScheme.onSurfaceVariant
     SmsPermissionStatus.DENIED_PERMANENTLY,
     SmsPermissionStatus.RESTRICTED,
     -> MaterialTheme.colorScheme.error
 }
 
+private fun permissionExplanation(state: SettingsUiState): String = when (state.permissionStatus) {
+    SmsPermissionStatus.GRANTED -> if (state.monitoringPreferenceEnabled) {
+        "Android lets the app receive new messages."
+    } else {
+        "Tracking is off, but Android still lets the app receive new messages."
+    }
+    SmsPermissionStatus.REMOVAL_PENDING ->
+        "Tracking is off. Android removes the permission a minute or two after you leave the app."
+    SmsPermissionStatus.NOT_GRANTED -> if (state.permissionRequested) {
+        "Not allowed. Try again with the switch above, or allow it in Android settings."
+    } else {
+        "The app can't receive messages. Adding transactions by hand works without it."
+    }
+    SmsPermissionStatus.DENIED_PERMANENTLY ->
+        "Android no longer shows its question. Allow SMS in app settings to turn on tracking."
+    SmsPermissionStatus.RESTRICTED ->
+        "This phone or your installer doesn't allow it. Adding transactions by hand keeps working."
+}
+
 @Composable
-private fun PermissionExplanation(
-    state: SettingsUiState,
-    onOpenAppSettings: () -> Unit,
-) {
-    val bodyColor = MaterialTheme.colorScheme.onSurfaceVariant
-    when (state.permissionStatus) {
-        SmsPermissionStatus.GRANTED -> Text(
-            text = "SMS access is allowed. Tracking runs only while the switch above is on.",
-            style = MaterialTheme.typography.bodySmall,
-            color = bodyColor,
-        )
-        SmsPermissionStatus.NOT_GRANTED -> {
-            Text(
-                text = if (state.permissionRequested) {
-                    "SMS access wasn't granted. You can try again with the switch above or allow " +
-                        "it in Android settings. Manual entry keeps working."
-                } else {
-                    "SMS access isn't granted. Manual entry works without it."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = bodyColor,
-            )
-            AppSettingsButton(onOpenAppSettings)
-        }
-        SmsPermissionStatus.DENIED_PERMANENTLY -> {
-            Text(
-                text = "SMS access is blocked by Android, so the permission dialog can no longer " +
-                    "be shown. Allow SMS permission in app settings to turn on tracking.",
-                style = MaterialTheme.typography.bodySmall,
-                color = bodyColor,
-            )
-            AppSettingsButton(onOpenAppSettings)
-        }
-        SmsPermissionStatus.RESTRICTED -> {
-            Text(
-                text = "SMS access is restricted on this device or by your installer. Automatic " +
-                    "tracking can't be enabled here; manual entry keeps working.",
-                style = MaterialTheme.typography.bodySmall,
-                color = bodyColor,
-            )
-            AppSettingsButton(onOpenAppSettings)
-        }
+private fun PermissionButton(label: String, onClick: () -> Unit, tag: String) {
+    TextButton(onClick = onClick, modifier = Modifier.padding(start = 44.dp).testTag(tag)) {
+        Text(label)
     }
 }
 
+/** Android can't call the removal off, so tracking can only be turned on again after it. */
 @Composable
-private fun AppSettingsButton(onOpenAppSettings: () -> Unit) {
-    TextButton(
-        onClick = onOpenAppSettings,
-        modifier = Modifier.testTag("sms_open_app_settings"),
-    ) {
-        Text("Open app settings")
-    }
-}
-
-@Composable
-private fun RemindersRow(enabled: Boolean, onClick: () -> Unit) {
-    Column {
-        Text(
-            text = if (enabled) {
-                "On. You get a notification when a new transaction has no category, so you can " +
-                    "choose one."
-            } else {
-                "Off. Turn on notifications to be asked for a category when a new transaction " +
-                    "has none."
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("reminders_status"),
-        )
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-            onClick = onClick,
-            modifier = Modifier.fillMaxWidth().testTag("reminders_button"),
-        ) {
-            Text(if (enabled) "Notification settings" else "Turn on reminders")
-        }
-    }
-}
-
-@Composable
-private fun PrivacyCard() {
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-        ),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(16.dp)) {
-            Icon(
-                imageVector = Icons.Filled.Security,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = "Privacy",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Only messages from allowed senders are eligible for processing. " +
-                        "Message contents are processed on your device and are never stored in " +
-                        "their original form or uploaded.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyAllowlistCard() {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-    ) {
-        Text(
-            text = "No senders are allowed. Messages from every sender will be ignored until you " +
-                "add one.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-        )
-    }
-}
-
-@Composable
-private fun SenderRow(sender: AllowedSender, onRemove: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = senderIcon(sender.senderId),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = sender.displayName,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (sender.displayName != sender.senderId) {
-                Text(
-                    text = sender.senderId,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("sender_id_${sender.senderId}"),
-                )
-            }
-        }
-        IconButton(
-            onClick = onRemove,
-            modifier = Modifier.testTag("remove_sender_${sender.senderId}"),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Delete,
-                contentDescription = "Remove ${sender.displayName}",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-private fun ruleSummary(rule: RecipientRuleEntity): String = when {
-    !rule.isOwnAccount -> rule.category
-    rule.category == MerchantCategoryResolver.SELF_TRANSFER -> "My own account"
-    else -> "My own account · ${rule.category}"
-}
-
-@Composable
-private fun RuleRow(rule: RecipientRuleEntity, onEdit: () -> Unit, onRemove: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .clickable(onClickLabel = "Edit rule", onClick = onEdit)
-                .testTag("rule_${rule.id}"),
-        ) {
-            Text(
-                text = rule.recipientName,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = ruleSummary(rule),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        IconButton(onClick = onRemove, modifier = Modifier.testTag("remove_rule_${rule.id}")) {
-            Icon(
-                imageVector = Icons.Filled.Delete,
-                contentDescription = "Remove rule for ${rule.recipientName}",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun RuleDialog(
-    dialog: RuleDialogState,
-    categories: List<CategoryEntity>,
-    actions: RuleActions,
-) {
-    var showCategories by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = actions.onDismiss,
-        modifier = Modifier.testTag("rule_dialog"),
-        title = { Text(if (dialog.ruleId == null) "Add recipient rule" else "Edit recipient rule") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    text = "Enter the name as it appears on the transaction. Upper case and " +
-                        "punctuation don't matter.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = dialog.recipientName,
-                    onValueChange = actions.onNameChange,
-                    singleLine = true,
-                    label = { Text("Recipient") },
-                    modifier = Modifier.fillMaxWidth().testTag("rule_name"),
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .toggleable(
-                            value = dialog.isOwnAccount,
-                            role = Role.Checkbox,
-                            onValueChange = actions.onOwnAccountChange,
-                        )
-                        .testTag("rule_own_account"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(
-                        checked = dialog.isOwnAccount,
-                        onCheckedChange = null,
-                        modifier = Modifier.padding(end = 12.dp, top = 8.dp, bottom = 8.dp),
-                    )
-                    Column {
-                        Text("This is my own account")
-                        Text(
-                            text = "New transactions become transfers and stay out of your totals.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Box {
-                    OutlinedButton(
-                        onClick = { showCategories = true },
-                        modifier = Modifier.fillMaxWidth().testTag("rule_category"),
-                    ) {
-                        Text(
-                            text = dialog.category ?: "Choose a category",
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
-                    }
-                    DropdownMenu(
-                        expanded = showCategories,
-                        onDismissRequest = { showCategories = false },
-                    ) {
-                        categories.forEach { category ->
-                            DropdownMenuItem(
-                                text = { Text(category.name) },
-                                onClick = {
-                                    showCategories = false
-                                    actions.onCategoryChange(category.name)
-                                },
-                                leadingIcon = { CategoryAvatar(category = category, size = 24.dp) },
-                            )
-                        }
-                    }
-                }
-                dialog.errorMessage?.let { message ->
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = actions.onConfirm, modifier = Modifier.testTag("confirm_rule")) {
-                Text("Save")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = actions.onDismiss) { Text("Cancel") }
-        },
-    )
-}
-
-@Composable
-private fun RemoveRuleDialog(
-    rule: RecipientRuleEntity,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
+private fun RemovalPendingDialog(onCloseApp: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Remove rule?") },
+        modifier = Modifier.testTag("sms_removal_pending_dialog"),
+        title = { Text("SMS access is being removed") },
         text = {
             Text(
-                if (rule.isOwnAccount) {
-                    "New transactions with ${rule.recipientName} will count as spending or income " +
-                        "again. Saved transactions are not affected."
-                } else {
-                    "New payments to ${rule.recipientName} will no longer be filed under " +
-                        "${rule.category}. Saved transactions are not affected."
-                },
+                "You turned tracking off, and Android removes SMS access once the app is closed. " +
+                    "Close it, open it again after a few seconds, and then turn tracking on.",
             )
         },
         confirmButton = {
-            TextButton(onClick = onConfirm, modifier = Modifier.testTag("confirm_remove_rule")) {
-                Text("Remove", color = MaterialTheme.colorScheme.error)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
-}
-
-@Composable
-private fun EmptyKeywordCard() {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-    ) {
-        Text(
-            text = "No subscription keywords are configured. Merchant payments will only be " +
-                "categorised by recipient rules or recurrence detection.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-        )
-    }
-}
-
-@Composable
-private fun KeywordRow(keyword: String, onRemove: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = keyword,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f).testTag("keyword_$keyword"),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        IconButton(
-            onClick = onRemove,
-            modifier = Modifier.testTag("remove_keyword_$keyword"),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Delete,
-                contentDescription = "Remove $keyword",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AddKeywordDialog(
-    dialog: AddKeywordDialogState,
-    onInputChange: (String) -> Unit,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add subscription keyword") },
-        text = {
-            Column {
-                Text(
-                    text = "Payments to a merchant whose name contains this keyword will be " +
-                        "categorised as Subscriptions. Matching ignores case.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = dialog.input,
-                    onValueChange = onInputChange,
-                    singleLine = true,
-                    label = { Text("Keyword") },
-                    isError = dialog.errorMessage != null,
-                    supportingText = dialog.errorMessage?.let { message -> { Text(message) } },
-                    modifier = Modifier.fillMaxWidth().testTag("keyword_input"),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm, modifier = Modifier.testTag("confirm_add_keyword")) {
-                Text("Add")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
-}
-
-@Composable
-private fun RemoveKeywordDialog(
-    keyword: String,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Remove keyword?") },
-        text = { Text("Remove \"$keyword\" from subscription keywords?") },
-        confirmButton = {
-            TextButton(onClick = onConfirm, modifier = Modifier.testTag("confirm_remove_keyword")) {
-                Text("Remove", color = MaterialTheme.colorScheme.error)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
-}
-
-@Composable
-private fun ErrorCard(message: String) {
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer,
-        ),
-    ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onErrorContainer,
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-        )
-    }
-}
-
-@Composable
-private fun AddSenderDialog(
-    dialog: AddSenderDialogState,
-    onInputChange: (String) -> Unit,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val error = dialog.errorMessage
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("add_sender_dialog"),
-        title = { Text("Add sender") },
-        text = {
-            Column {
-                Text(
-                    text = "Enter the exact sender ID shown on messages from this institution.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = dialog.input,
-                    onValueChange = onInputChange,
-                    singleLine = true,
-                    isError = error != null,
-                    label = { Text("Sender ID") },
-                    placeholder = { Text("e.g. MPESA") },
-                    supportingText = error?.let { message -> { Text(message) } },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("add_sender_input"),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onConfirm,
-                modifier = Modifier.testTag("add_sender_confirm"),
-            ) {
-                Text("Add")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
-}
-
-@Composable
-private fun RemoveSenderDialog(
-    sender: AllowedSender,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("remove_sender_dialog"),
-        title = { Text("Remove ${sender.displayName}?") },
-        text = {
-            Text(
-                "Future messages from ${sender.displayName} will be ignored. Transactions you " +
-                    "have already saved are not affected.",
-            )
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onConfirm,
-                modifier = Modifier.testTag("remove_sender_confirm"),
-            ) {
-                Text("Remove")
+            TextButton(onClick = onCloseApp, modifier = Modifier.testTag("sms_close_app")) {
+                Text("Close app")
             }
         },
         dismissButton = {
@@ -1119,9 +460,6 @@ private fun PermissionBlockedDialog(
         },
     )
 }
-
-private fun senderIcon(senderId: String): ImageVector =
-    if (senderId == "MPESA" || senderId == "EQUITEL") Icons.Filled.Sms else Icons.Filled.AccountBalance
 
 private fun Context.findActivity(): Activity? {
     var current: Context = this

@@ -42,7 +42,14 @@ Stage 14 adds reports and the remaining settings:
 - **Export:** save every transaction as a CSV file.
 - **App lock:** a PIN of 4 to 8 digits, optionally with a fingerprint. Only a salted PBKDF2 hash is stored, and repeated wrong attempts have to wait. A forgotten PIN can be replaced with the phone's own screen lock, if it had one when the PIN was set.
 
-Only formats backed by a real template are recognised: the Co-operative Bank confirmation, outgoing M-Pesa, bill-payment and card-payment shapes. Other banks' messages are allowlisted and, when clearly financial, held for review rather than guessed at. Category-management UI and reports remain placeholders.
+Stage 15 reworks settings and navigation:
+
+- **SMS permission:** turning tracking off also gives the SMS permission back. Android 13 and later remove it shortly after the app is left; on older versions settings links to Android's own page.
+- **Settings:** grouped into sections, with allowed senders, recipient rules and subscription keywords on pages of their own.
+- **Appearance:** follow the phone, always light or always dark.
+- **Navigation:** a floating bar that screens scroll behind, and screens that slide in the direction of the tab or page being opened.
+
+Only formats backed by a real template are recognised: the Co-operative Bank confirmation, outgoing M-Pesa, bill-payment and card-payment shapes. Other banks' messages are allowlisted and, when clearly financial, held for review rather than guessed at.
 
 ## Requirements
 

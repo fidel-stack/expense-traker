@@ -1,17 +1,22 @@
 package com.xyrospace.expensetracker.ui.lock
 
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import com.xyrospace.expensetracker.MainActivity
 import com.xyrospace.expensetracker.data.preferences.CurrencyRepository
+import com.xyrospace.expensetracker.data.preferences.ThemeMode
+import com.xyrospace.expensetracker.data.preferences.ThemeRepository
 import com.xyrospace.expensetracker.security.AppLock
 import com.xyrospace.expensetracker.security.AppLockRepository
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -42,6 +47,9 @@ class AppLockFlowTest {
 
     @Inject
     lateinit var currencies: CurrencyRepository
+
+    @Inject
+    lateinit var themes: ThemeRepository
 
     @Before
     fun setUp() {
@@ -89,7 +97,8 @@ class AppLockFlowTest {
             unlock("2468")
 
             tap("tab_settings")
-            tap("open_categories")
+            waitFor("open_categories")
+            composeRule.onNodeWithTag("open_categories").performScrollTo().performClick()
             tap("add_category")
             waitFor("category_dialog")
 
@@ -113,8 +122,9 @@ class AppLockFlowTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             tap("tab_settings")
             waitFor("settings_list")
-            composeRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("app_lock_switch"))
-            tap("app_lock_switch")
+            composeRule.onNodeWithTag("settings_list")
+                .performScrollToNode(hasAnyDescendant(hasTestTag("app_lock_switch")))
+            composeRule.onNodeWithTag("app_lock_switch").performScrollTo().performClick()
             waitFor("pin_new")
             composeRule.onNodeWithTag("pin_new").performTextInput("2468")
             composeRule.onNodeWithTag("pin_repeat").performTextInput("2469")
@@ -141,4 +151,31 @@ class AppLockFlowTest {
             waitFor("screen_reports")
         }
     }
+
+    @Test
+    fun theChosenThemeIsUsedByTheWholeWindowAndKept() {
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                tap("tab_settings")
+                tap("theme_dark")
+                waitForLightSystemIcons(scenario, expected = true)
+                tap("theme_light")
+                waitForLightSystemIcons(scenario, expected = false)
+                scenario.recreate()
+                waitForLightSystemIcons(scenario, expected = false)
+            }
+        } finally {
+            runBlocking { themes.setMode(ThemeMode.SYSTEM) }
+        }
+    }
+
+    private fun waitForLightSystemIcons(scenario: ActivityScenario<MainActivity>, expected: Boolean) =
+        composeRule.waitUntil(10_000) {
+            var isLight = !expected
+            scenario.onActivity { activity ->
+                val window = activity.window
+                isLight = !WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars
+            }
+            isLight == expected
+        }
 }
