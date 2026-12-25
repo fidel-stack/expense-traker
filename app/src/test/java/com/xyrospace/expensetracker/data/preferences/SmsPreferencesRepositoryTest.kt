@@ -70,7 +70,7 @@ class SmsPreferencesRepositoryTest {
         assertFalse(state.monitoringEnabled)
         assertFalse(state.permissionRequested)
         // Stage 7: Ziidi confirmations are allowlisted by default, exactly as the sender prints it.
-        assertTrue(state.allowedSenders.any { it.senderId == "ZIDII" })
+        assertTrue(state.allowedSenders.any { it.senderId == "ZIIDI" })
     }
 
     @Test
@@ -91,20 +91,41 @@ class SmsPreferencesRepositoryTest {
         val state = upgradeRepository.state.first()
 
         // The new default is added…
-        assertTrue(state.allowedSenders.any { it.senderId == "ZIDII" })
+        assertTrue(state.allowedSenders.any { it.senderId == "ZIIDI" })
         // …without resetting the list or dropping the user's own entry…
         assertEquals(
-            setOf("MPESA", "MYBANK", "ZIDII"),
+            setOf("MPESA", "MYBANK", "ZIIDI"),
             state.allowedSenders.map { it.senderId }.toSet(),
         )
         // …and without touching the monitoring preference.
         assertTrue(state.monitoringEnabled)
 
         // A sender the user removes afterwards stays removed on the next read.
-        upgradeRepository.removeSender("ZIDII")
+        upgradeRepository.removeSender("ZIIDI")
         assertTrue(
-            upgradeRepository.state.first().allowedSenders.none { it.senderId == "ZIDII" },
+            upgradeRepository.state.first().allowedSenders.none { it.senderId == "ZIIDI" },
         )
+    }
+
+    /** Revision 2 shipped the misspelled `ZIDII`, which no message is ever sent from. */
+    private suspend fun revisionTwoWith(fileName: String, vararg senders: String): Set<String> {
+        val upgraded = repositoryFor("$fileName.preferences_pb")
+        upgradeDataStore.edit { preferences ->
+            preferences[booleanPreferencesKey("sms_allowlist_initialized")] = true
+            preferences[intPreferencesKey("sms_allowlist_revision")] = 2
+            preferences[stringSetPreferencesKey("sms_allowed_senders")] =
+                senders.map { "$it\u001F$it" }.toSet()
+        }
+        return upgraded.state.first().allowedSenders.map { it.senderId }.toSet()
+    }
+
+    @Test
+    fun theMisspelledZiidiSenderIsCorrectedOnExistingInstallations() = runBlocking {
+        assertEquals(setOf("MPESA", "ZIIDI"), revisionTwoWith("typo", "MPESA", "ZIDII"))
+        // Added by hand to work around the typo.
+        assertEquals(setOf("MPESA", "ZIIDI"), revisionTwoWith("both", "MPESA", "ZIDII", "ZIIDI"))
+        // Removed by the user, so it must not come back under its corrected name.
+        assertEquals(setOf("MPESA"), revisionTwoWith("removed", "MPESA"))
     }
 
     @Test

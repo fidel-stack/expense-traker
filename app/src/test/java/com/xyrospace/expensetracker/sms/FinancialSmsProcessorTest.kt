@@ -257,8 +257,8 @@ class FinancialSmsProcessorTest {
         deliver(BANK_TO_MPESA, sender = "COOPBANK")
         deliver(BANK_BILL, sender = "COOPBANK")
         deliver(cardNotice(), sender = "COOPBANK")
-        deliver(ZIIDI_INVESTED, sender = "ZIDII")
-        deliver(ZIIDI_WITHDRAWN, sender = "ZIDII")
+        deliver(ZIIDI_INVESTED, sender = "ZIIDI")
+        deliver(ZIIDI_WITHDRAWN, sender = "ZIIDI")
 
         // A reversal changes an existing transaction instead of adding one.
         assertEquals(
@@ -1014,7 +1014,7 @@ class FinancialSmsProcessorTest {
     @Test
     fun aZiidiMpesaNoticeAndItsConfirmationProduceOneTransaction() {
         deliver(MPESA_TO_ZIIDI)
-        deliver(ZIIDI_INVESTED, sender = "ZIDII")
+        deliver(ZIIDI_INVESTED, sender = "ZIIDI")
 
         val stored = transactionDao.rows.single()
         assertEquals(TransactionType.TRANSFER, stored.type)
@@ -1025,7 +1025,7 @@ class FinancialSmsProcessorTest {
 
     @Test
     fun aZiidiConfirmationArrivingFirstStillProducesOneTransaction() {
-        deliver(ZIIDI_INVESTED, sender = "ZIDII")
+        deliver(ZIIDI_INVESTED, sender = "ZIIDI")
         assertEquals(1, transactionDao.rows.size)
         assertEquals(TransactionSource.ZIIDI, transactionDao.rows.single().source)
 
@@ -1038,15 +1038,15 @@ class FinancialSmsProcessorTest {
 
     @Test
     fun aRepeatedZiidiConfirmationDoesNotDuplicateTheInvestment() {
-        deliver(ZIIDI_INVESTED, sender = "ZIDII")
-        deliver(ZIIDI_INVESTED, sender = "ZIDII")
+        deliver(ZIIDI_INVESTED, sender = "ZIIDI")
+        deliver(ZIIDI_INVESTED, sender = "ZIIDI")
 
         assertEquals(1, transactionDao.rows.size)
     }
 
     @Test
     fun aZiidiWithdrawalIsATransferAndNeverIncome() {
-        deliver(ZIIDI_WITHDRAWN, sender = "ZIDII")
+        deliver(ZIIDI_WITHDRAWN, sender = "ZIIDI")
 
         val stored = transactionDao.rows.single()
         assertEquals(TransactionType.TRANSFER, stored.type)
@@ -1054,6 +1054,38 @@ class FinancialSmsProcessorTest {
         assertEquals(10_000L, stored.amount)
         assertEquals(0L, stored.expenseContributionCents())
         assertEquals("ZII9WDRW22", stored.transactionCode)
+    }
+
+    @Test
+    fun aZiidiWithdrawalReportedByBothSendersIsOneTransferInEitherOrder() {
+        val notices = listOf(MPESA_FROM_ZIIDI to "MPESA", ZIIDI_WITHDRAWN_SAME_CODE to "ZIIDI")
+        listOf(notices, notices.reversed()).forEach { order ->
+            setUp()
+            order.forEach { (body, sender) -> deliver(body, sender) }
+
+            val stored = transactionDao.rows.single()
+            assertEquals(TransactionType.TRANSFER, stored.type)
+            assertEquals(MessageTypes.ZIIDI_WITHDRAWAL, stored.messageType)
+            assertEquals("Ziidi investment", stored.category)
+            assertEquals(10_000L, stored.amount)
+            assertFalse(stored.needsReview)
+            assertTrue(reviewRecordDao.rows.isEmpty())
+        }
+    }
+
+    @Test
+    fun theTransactionCostOfAPaymentIsStoredAndCountedAsSpending() {
+        deliver(
+            "QGH7FEE12K Confirmed. Ksh380.00 sent to J***N  D****OE 071****00 on 24/12/26 at " +
+                "8:59 AM. New M-PESA balance is Ksh**.05. Transaction cost, Ksh7.00.  Amount you " +
+                "can transact within the day is 499,620.00. See all your balances now " +
+                "https://example.com/a",
+        )
+
+        val stored = transactionDao.rows.single()
+        assertEquals(38_000L, stored.amount)
+        assertEquals(700L, stored.feeAmountCents)
+        assertEquals(38_700L, stored.expenseContributionCents())
     }
 
     private fun seedPreviousPayment(
@@ -1185,6 +1217,14 @@ class FinancialSmsProcessorTest {
         private const val MPESA_TO_ZIIDI =
             "ZII4AUTO77 Confirmed. Ksh1,400.00 sent to ZIIDI on 8/12/26 at 1:16 PM. " +
                 "New M-PESA balance is Ksh1,000.00. Transaction cost, Ksh0.00."
+
+        private const val MPESA_FROM_ZIIDI =
+            "ZII5BACK33 Confirmed.You have received Ksh100.00 from ZIIDI on 24/12/26 8:45 AM. " +
+                "New M-PESA balance is Ksh**.05.  See all your balances now https://example.com/a."
+
+        private const val ZIIDI_WITHDRAWN_SAME_CODE =
+            "You have successfully withdrawn Ksh. 100.00 of transaction code ZII5BACK33. " +
+                "Your ZIIDI balance is Ksh. **.27."
 
         private const val ZIIDI_INVESTED =
             "You have successfully invested Ksh. 1,400.00 of transaction code " +

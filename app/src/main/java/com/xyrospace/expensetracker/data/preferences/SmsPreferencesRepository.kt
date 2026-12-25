@@ -39,7 +39,7 @@ sealed interface SmsSenderAddResult {
  * The allowlist is seeded exactly once (guarded by [Keys.AllowlistInitialized]), so later launches
  * never restore senders the user removed and an intentionally empty allowlist stays empty.
  *
- * Senders introduced by a later stage (for example `ZIDII`) are added by a revision marker rather
+ * Senders introduced by a later stage (for example `ZIIDI`) are added by a revision marker rather
  * than by reseeding, so an existing installation gains the new sender without losing a single one
  * of its own entries, and a sender the user removes afterwards stays removed.
  */
@@ -56,11 +56,11 @@ class SmsPreferencesRepository @Inject constructor(
     }
 
     /**
-     * Revision of the default sender set. Raising it makes [ensureAllowlistInitialized] add only the
-     * senders introduced since the stored revision.
+     * Revision of the default sender set. Raising it makes [ensureAllowlistInitialized] apply only
+     * the changes made since the stored revision.
      */
     private companion object {
-        const val CURRENT_ALLOWLIST_REVISION = 2
+        const val CURRENT_ALLOWLIST_REVISION = 3
     }
 
     /** Cold: guarantees one-time initialization, then reflects persisted preferences. */
@@ -84,14 +84,11 @@ class SmsPreferencesRepository @Inject constructor(
                 preferences[Keys.AllowlistRevision] = CURRENT_ALLOWLIST_REVISION
                 return@edit
             }
-            // Upgrade path: union in the senders added since the stored revision, preserving every
-            // existing entry and never resetting the list or the monitoring preference.
+            // Upgrade path: apply what changed since the stored revision, preserving the user's own
+            // entries and never resetting the list or the monitoring preference.
             val current = SmsAllowlist.decodeAll(preferences[Keys.AllowedSenders].orEmpty())
-            val additions = SmsAllowlist.sendersIntroducedAfter(revision)
-            val merged = additions.fold(current) { senders, sender ->
-                SmsAllowlist.addSender(senders, sender)
-            }
-            preferences[Keys.AllowedSenders] = SmsAllowlist.encodeAll(merged)
+            preferences[Keys.AllowedSenders] =
+                SmsAllowlist.encodeAll(SmsAllowlist.upgrade(current, revision))
             preferences[Keys.AllowlistRevision] = CURRENT_ALLOWLIST_REVISION
         }
     }

@@ -148,6 +148,32 @@ class MpesaParserTest {
     }
 
     @Test
+    fun aZiidiWithdrawalIsATransferEvenThoughItsTimeHasNoAt() {
+        val draft = draftOf(
+            "ZII5BACK33 Confirmed.You have received Ksh100.00 from ZIIDI on 24/12/26 8:45 AM. " +
+                "New M-PESA balance is Ksh**.05.  See all your balances now https://example.com/a.",
+        )
+
+        assertEquals(MessageTypes.ZIIDI_WITHDRAWAL, draft.messageType)
+        assertEquals(TransactionType.TRANSFER, draft.type)
+        assertEquals(10_000L, draft.amountCents)
+        assertEquals("ZIIDI", draft.recipient)
+        assertFalse(draft.needsReview)
+        assertEquals(timestamp(2026, 12, 24, 8, 45), draft.timestampMillis)
+    }
+
+    @Test
+    fun aPersonWhoseNameContainsZiidiIsStillIncome() {
+        val draft = draftOf(
+            "MPE7QRS56D Confirmed. You have received Ksh500.00 from ZIIDI TRADERS on " +
+                "7/10/26 10:15 AM.",
+        )
+
+        assertEquals(MessageTypes.MONEY_RECEIVED, draft.messageType)
+        assertEquals(TransactionType.INCOME, draft.type)
+    }
+
+    @Test
     fun aPersonWhoseNameContainsABankWordIsStillIncome() {
         // `COOPERATIVE` must not match `COOP`, and `FAMILY` alone is not a bank.
         val cooperative = draftOf(

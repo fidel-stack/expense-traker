@@ -52,7 +52,7 @@ import javax.inject.Singleton
  * Three providers are handled:
  *
  *  * `MPESA` — M-Pesa's own notices, including transfers to a bank and to Ziidi;
- *  * `ZIDII` — Ziidi investment and withdrawal confirmations;
+ *  * `ZIIDI` — Ziidi investment and withdrawal confirmations;
  *  * any other allowlisted sender — bank notifications.
  *
  * One economic event must produce one transaction. Two mechanisms guarantee that: the composite
@@ -81,7 +81,7 @@ class FinancialSmsProcessor @Inject constructor(
     override suspend fun onEligibleMessage(message: EligibleSmsMessage) {
         when (val senderId = message.sender.senderId) {
             MPESA_SENDER_ID -> processMpesa(message)
-            ZiidiSmsParser.ZIDII_SENDER_ID -> processZiidi(message)
+            ZiidiSmsParser.ZIIDI_SENDER_ID -> processZiidi(message)
             else -> processBank(message)
         }
     }

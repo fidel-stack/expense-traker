@@ -121,7 +121,7 @@ enum class TransactionSource(val storageValue: String) {
     BANK("bank"),
     MANUAL("manual"),
 
-    /** A Ziidi investment confirmation sent by the `ZIDII` sender. */
+    /** A Ziidi investment confirmation sent by the `ZIIDI` sender. */
     ZIIDI("ziidi"),
 }
 
@@ -162,13 +162,13 @@ object MessageTypes {
     const val CARD_PAYMENT = "card_payment"
 
     /**
-     * A Ziidi investment. The M-Pesa `sent to ZIIDI` notice and the `ZIDII` confirmation describe
+     * A Ziidi investment. The M-Pesa `sent to ZIIDI` notice and the `ZIIDI` confirmation describe
      * the same event, so they deliberately share one message type: the composite external identity
      * on `(transaction_code, message_type)` then makes the second notification a duplicate.
      */
     const val ZIIDI_INVESTMENT = "ziidi_investment"
 
-    /** A Ziidi withdrawal reported by the `ZIDII` sender. */
+    /** A Ziidi withdrawal reported by the `ZIIDI` sender. */
     const val ZIIDI_WITHDRAWAL = "ziidi_withdrawal"
 
     /** Kinds that always get their own category, so a recipient rule never applies to them. */

@@ -8,6 +8,7 @@ import com.xyrospace.expensetracker.data.categorization.MerchantCategoryResolver
 import com.xyrospace.expensetracker.data.local.CategoryEntity
 import com.xyrospace.expensetracker.data.local.RecipientRuleEntity
 import com.xyrospace.expensetracker.data.preferences.SmsPreferencesRepository
+import com.xyrospace.expensetracker.data.preferences.SmsPreferencesState
 import com.xyrospace.expensetracker.data.preferences.SmsSenderAddResult
 import com.xyrospace.expensetracker.data.preferences.SubscriptionKeywordRepository
 import com.xyrospace.expensetracker.data.preferences.SubscriptionKeywordResult
@@ -138,6 +139,9 @@ class SettingsViewModel @Inject constructor(
     )
 
     private val permissionStatus = MutableStateFlow(SmsPermissionStatus.NOT_GRANTED)
+
+    /** The last status read from Android; null until it has been read once. */
+    private var lastReadStatus: SmsPermissionStatus? = null
     private val remindersEnabled = MutableStateFlow(categoryNotifier.isEnabled())
     private val dialogs = MutableStateFlow(DialogState())
     private val errorMessage = MutableStateFlow<String?>(null)
@@ -193,14 +197,23 @@ class SettingsViewModel @Inject constructor(
     /** Re-reads Android's permission state; called on resume so Settings changes are reflected. */
     fun refreshPermissionStatus(activity: Activity?) {
         viewModelScope.launch {
-            val requestAttempted = try {
-                preferencesRepository.state.first().permissionRequested
+            val preferences = try {
+                preferencesRepository.state.first()
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                false
+                SmsPreferencesState()
             }
-            permissionStatus.value = permissionManager.status(activity, requestAttempted)
+            val status = permissionManager.status(activity, preferences.permissionRequested)
+            val justGranted = status == SmsPermissionStatus.GRANTED &&
+                lastReadStatus.let { it != null && it != SmsPermissionStatus.GRANTED }
+            lastReadStatus = status
+            permissionStatus.value = status
+            // Allowed in Android's settings without ever choosing tracking here: ask, because a
+            // granted permission alone records nothing.
+            if (justGranted && !preferences.monitoringEnabled) {
+                dialogs.update { it.copy(showPrivacyDisclosure = true) }
+            }
         }
     }
 
@@ -225,15 +238,24 @@ class SettingsViewModel @Inject constructor(
             // The system will not show a dialog again; point the user at app settings instead.
             SmsPermissionStatus.DENIED_PERMANENTLY,
             SmsPermissionStatus.RESTRICTED,
-            -> dialogs.update { it.copy(showPermissionBlocked = true) }
+            -> {
+                setMonitoringPreference(true)
+                dialogs.update { it.copy(showPermissionBlocked = true) }
+            }
         }
     }
 
+    /**
+     * Tracking is switched on here rather than when Android's dialog says yes. Android 15 refuses
+     * that dialog for an app installed from a file, and the permission is then given in Android's
+     * settings, which reports nothing back. Until it is granted, no message is received or read.
+     */
     fun onPrivacyDisclosureAccepted() {
         dialogs.update { it.copy(showPrivacyDisclosure = false) }
         viewModelScope.launch {
             try {
                 preferencesRepository.markPermissionRequested()
+                preferencesRepository.setMonitoringEnabled(true)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -256,7 +278,12 @@ class SettingsViewModel @Inject constructor(
             } catch (_: Exception) {
                 errorMessage.value = "Couldn't update SMS tracking. Please try again."
             }
-            permissionStatus.value = permissionManager.status(activity, requestAttempted = true)
+            val status = permissionManager.status(activity, requestAttempted = true)
+            permissionStatus.value = status
+            // Android only says no. This explains where the permission can still be given.
+            if (status == SmsPermissionStatus.DENIED_PERMANENTLY) {
+                dialogs.update { it.copy(showPermissionBlocked = true) }
+            }
         }
     }
 

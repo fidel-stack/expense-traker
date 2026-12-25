@@ -110,6 +110,8 @@ object SmsSenderFilter {
  */
 object SmsAllowlist {
     private const val ENTRY_SEPARATOR = '\u001F'
+    private const val ZIIDI = "ZIIDI"
+    private const val MISSPELLED_ZIIDI = "ZIDII"
 
     /**
      * The documented Kenyan financial sender IDs. `EQUITY BANK` appears twice in the source list
@@ -134,7 +136,7 @@ object SmsAllowlist {
         "Stanbic",
         "I&M Bank",
         // Stage 7: Ziidi investment and withdrawal confirmations are sent by this exact ID.
-        "ZIDII",
+        ZIIDI,
     )
 
     fun defaultSenders(): List<AllowedSender> {
@@ -147,16 +149,15 @@ object SmsAllowlist {
     }
 
     /**
-     * Senders added to the defaults after [revision]. Revision 1 is the Stage 5 set; revision 2
-     * adds `ZIDII`. Stored installs are upgraded by unioning these in, never by reseeding.
+     * Brings a stored list from [revision] up to date without reseeding it. Revision 1 is the
+     * Stage 5 set. Revision 2 added Ziidi, misspelled `ZIDII`; revision 3 corrects it to the
+     * `ZIIDI` its messages really come from, unless the user had removed it.
      */
-    fun sendersIntroducedAfter(revision: Int): List<AllowedSender> {
-        val introduced = buildList {
-            if (revision < 2) add("ZIDII")
-        }
-        return introduced.mapNotNull { displayName ->
-            (SmsSenderId.validateSender(displayName) as? SmsSenderValidation.Valid)?.sender
-        }
+    fun upgrade(senders: List<AllowedSender>, revision: Int): List<AllowedSender> {
+        val hadMisspelling = containsSender(senders, MISSPELLED_ZIIDI)
+        if (revision >= 3 || (revision == 2 && !hadMisspelling)) return senders
+        val ziidi = AllowedSender(displayName = ZIIDI, senderId = ZIIDI)
+        return addSender(removeSender(senders, MISSPELLED_ZIIDI), ziidi)
     }
 
     fun containsSender(senders: List<AllowedSender>, senderId: String): Boolean {

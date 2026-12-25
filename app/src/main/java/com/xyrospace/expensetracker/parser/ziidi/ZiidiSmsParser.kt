@@ -9,7 +9,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Parser for confirmation messages sent by the `ZIDII` sender.
+ * Parser for confirmation messages sent by the `ZIIDI` sender.
  *
  * Both supported formats name a M-Pesa transaction code, which is what lets a Ziidi confirmation
  * and the M-Pesa `sent to ZIIDI` notice collapse onto one transaction instead of two. Investment
@@ -65,7 +65,7 @@ class ZiidiSmsParser @Inject constructor() {
     }
 
     companion object {
-        const val ZIDII_SENDER_ID = "ZIDII"
+        const val ZIIDI_SENDER_ID = "ZIIDI"
         const val ZIIDI_RECIPIENT = "Ziidi"
 
         private val AMOUNT = Regex("""[0-9][0-9,]*(?:\.[0-9]{1,2})?""")

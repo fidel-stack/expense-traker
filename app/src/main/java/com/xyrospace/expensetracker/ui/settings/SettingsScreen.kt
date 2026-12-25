@@ -330,7 +330,7 @@ private fun permissionExplanation(state: SettingsUiState): String = when (state.
     SmsPermissionStatus.GRANTED -> if (state.monitoringPreferenceEnabled) {
         "Android lets the app receive new messages."
     } else {
-        "Tracking is off, but Android still lets the app receive new messages."
+        "Allowed, but tracking is off, so messages are ignored. Turn on the switch above."
     }
     SmsPermissionStatus.REMOVAL_PENDING ->
         "Tracking is off. Android removes the permission a minute or two after you leave the app."
@@ -340,7 +340,7 @@ private fun permissionExplanation(state: SettingsUiState): String = when (state.
         "The app can't receive messages. Adding transactions by hand works without it."
     }
     SmsPermissionStatus.DENIED_PERMANENTLY ->
-        "Android no longer shows its question. Allow SMS in app settings to turn on tracking."
+        "Android blocks SMS for this app. Tap the switch above to see how to allow it."
     SmsPermissionStatus.RESTRICTED ->
         "This phone or your installer doesn't allow it. Adding transactions by hand keeps working."
 }
@@ -441,11 +441,12 @@ private fun PermissionBlockedDialog(
         modifier = Modifier.testTag("sms_permission_blocked_dialog"),
         title = { Text("SMS access is blocked") },
         text = {
-            Text(
-                "Android is no longer showing the SMS permission dialog for this app. Open app " +
-                    "settings and allow SMS permission to turn on tracking. Manual entry keeps " +
-                    "working either way.",
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Android won't ask again, but you can allow it in app settings:")
+                Text("1. Tap ⋮ at the top and choose Allow restricted settings. Skip this if it isn't there.")
+                Text("2. Tap Permissions, then SMS, then Allow.")
+                Text("3. Come back here. Tracking turns on by itself.")
+            }
         },
         confirmButton = {
             TextButton(

@@ -33,7 +33,7 @@ class SmsSenderFilterTest {
         val expected = setOf(
             "MPESA", "COOPBANK", "CO-OPBANK", "EQUITY BANK", "EQUITEL", "KCB", "KCB_BANK",
             "KCBBANK", "ABSA", "ABSA_BANK", "NCBA", "NCBABANK", "STANCHART", "FAMILYBANK",
-            "DTB", "STANBIC", "I&M BANK", "ZIDII",
+            "DTB", "STANBIC", "I&M BANK", "ZIIDI",
         )
 
         assertEquals(18, defaultSenders.size)
@@ -43,11 +43,10 @@ class SmsSenderFilterTest {
 
     @Test
     fun ziidiIsMatchedExactlyAndCaseInsensitively() {
-        assertTrue(SmsSenderFilter.isAllowed("zidii", defaultSenders))
-        // `ZIIDI` is the recipient name printed inside a body, not a sender identity.
-        assertFalse(SmsSenderFilter.isAllowed("ZIIDI", defaultSenders))
+        assertTrue(SmsSenderFilter.isAllowed("ziidi", defaultSenders))
         // Matching stays exact: no prefix or near-miss sender can pass.
-        assertFalse(SmsSenderFilter.isAllowed("ZIDII-ALERT", defaultSenders))
+        assertFalse(SmsSenderFilter.isAllowed("ZIDII", defaultSenders))
+        assertFalse(SmsSenderFilter.isAllowed("ZIIDI-ALERT", defaultSenders))
         assertFalse(SmsSenderFilter.isAllowed("ZIDI", defaultSenders))
     }
 

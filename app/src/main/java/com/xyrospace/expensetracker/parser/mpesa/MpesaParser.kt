@@ -70,6 +70,8 @@ class MpesaParser @Inject constructor() {
         // Likewise `sent to ZIIDI` would otherwise look like an ordinary person-to-person payment.
         parseZiidiInvestment(remainder, code, zoneId)?.let { return it }
         parsePersonSend(remainder, code, zoneId)?.let { return it }
+        // Money coming back from Ziidi is worded like a payment from a person.
+        parseZiidiWithdrawal(remainder, code, zoneId)?.let { return it }
         parseMoneyReceived(remainder, code, zoneId)?.let { return it }
 
         // 11. Financial but unsupported: keep what is safe, invent nothing.
@@ -359,6 +361,32 @@ class MpesaParser @Inject constructor() {
         )
     }
 
+    /**
+     * `You have received Ksh100.00 from ZIIDI on 24/12/26 8:45 AM`: the user's own money coming
+     * back, so it is a transfer and never income. It shares its message type and code with the
+     * `ZIIDI` sender's confirmation, which makes whichever arrives second a duplicate.
+     */
+    private fun parseZiidiWithdrawal(
+        remainder: String,
+        code: String,
+        zoneId: ZoneId,
+    ): MpesaParseResult? {
+        val match = MpesaPatterns.MONEY_RECEIVED.find(remainder) ?: return null
+        if (!cleanLabel(match.groupValues[2]).equals(ZIIDI_RECIPIENT, ignoreCase = true)) return null
+        val timestamp = MpesaDateParser.parse(match.groupValues[3], match.groupValues[4], zoneId)
+            ?: return null
+        val amount = MpesaAmountParser.fromGroup(match.groupValues[1]) ?: return null
+        return transaction(
+            messageType = MessageTypes.ZIIDI_WITHDRAWAL,
+            type = TransactionType.TRANSFER,
+            amountCents = amount,
+            feeCents = transactionFee(remainder),
+            recipient = ZIIDI_RECIPIENT,
+            code = code,
+            timestampMillis = timestamp,
+        )
+    }
+
     // ---------------------------------------------------------------------------------------------
     // 9. Person-to-person payment
     // ---------------------------------------------------------------------------------------------
@@ -530,10 +558,7 @@ class MpesaParser @Inject constructor() {
         const val FULIZA_REPAYMENT_RECIPIENT = "Fuliza repayment"
         const val ACCOUNT_SEPARATOR = " \u2014 "
 
-        /**
-         * The `ZIIDI` investment product. Distinct from the `ZIDII` sender ID: one is a name printed
-         * inside an M-Pesa body, the other is the SMS sender identity.
-         */
+        /** The `ZIIDI` investment product, as M-Pesa prints its name. */
         const val ZIIDI_RECIPIENT = "ZIIDI"
 
         private const val MASKING_CHARACTER = '*'
