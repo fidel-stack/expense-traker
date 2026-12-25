@@ -17,6 +17,9 @@ internal object MpesaPatterns {
     /** `1:12 PM`, `12:54 PM`. Twelve-hour clock. */
     const val TIME = """\d{1,2}:\d{2}\s*(?:AM|PM)"""
 
+    /** `on 24/12/26 at 8:59 AM`. Some notices, such as a Ziidi withdrawal, leave out the `at`. */
+    private const val WHEN = """on\s+($DATE)\s+(?:at\s+)?($TIME)"""
+
     /** Exactly ten alphanumeric characters followed by `Confirmed`. */
     private const val TRANSACTION_CODE = """([A-Za-z0-9]{10})"""
 
@@ -55,39 +58,39 @@ internal object MpesaPatterns {
     )
 
     val WITHDRAWAL_HEAD = Regex(
-        """^on\s+($DATE)\s+at\s+($TIME)\s*Withdraw\s+Ksh\s*($AMOUNT)\s+from\s+\d+\s*-\s*""",
+        """^$WHEN\s*Withdraw\s+Ksh\s*($AMOUNT)\s+from\s+\d+\s*-\s*""",
         RegexOption.IGNORE_CASE,
     )
 
     val CASH_DEPOSIT = Regex(
-        """^Give\s+Ksh\s*($AMOUNT)\s+cash\s+to\s+(.+?)\s+on\s+($DATE)\s+at\s+($TIME)""",
+        """^Give\s+Ksh\s*($AMOUNT)\s+cash\s+to\s+(.+?)\s+$WHEN""",
         RegexOption.IGNORE_CASE,
     )
 
     val AIRTIME = Regex(
-        """^You\s+bought\s+Ksh\s*($AMOUNT)\s+of\s+airtime\s+on\s+($DATE)\s+at\s+($TIME)""",
+        """^You\s+bought\s+Ksh\s*($AMOUNT)\s+of\s+airtime\s+$WHEN""",
         RegexOption.IGNORE_CASE,
     )
 
     val MERCHANT = Regex(
-        """^Ksh\s*($AMOUNT)\s+paid\s+to\s+(.+?)\s+on\s+($DATE)\s+at\s+($TIME)""",
+        """^Ksh\s*($AMOUNT)\s+paid\s+to\s+(.+?)\s+$WHEN""",
         RegexOption.IGNORE_CASE,
     )
 
     val PAYBILL = Regex(
-        """^Ksh\s*($AMOUNT)\s+sent\s+to\s+(.+?)\s+for\s+account\s+(.+?)\s+on\s+""" +
-            """($DATE)\s+at\s+($TIME)""",
+        """^Ksh\s*($AMOUNT)\s+sent\s+to\s+(.+?)\s+for\s+account\s+(.+?)\s+""" +
+            WHEN,
         RegexOption.IGNORE_CASE,
     )
 
     val PERSON_SEND = Regex(
-        """^Ksh\s*($AMOUNT)\s+sent\s+to\s+(.+?)\s+on\s+($DATE)\s+at\s+($TIME)""",
+        """^Ksh\s*($AMOUNT)\s+sent\s+to\s+(.+?)\s+$WHEN""",
         RegexOption.IGNORE_CASE,
     )
 
     val MONEY_RECEIVED = Regex(
-        """^You\s+have\s+received\s+Ksh\s*($AMOUNT)\s+from\s+(.+?)\s+on\s+""" +
-            """($DATE)\s+at\s+($TIME)""",
+        """^You\s+have\s+received\s+Ksh\s*($AMOUNT)\s+from\s+(.+?)\s+""" +
+            WHEN,
         RegexOption.IGNORE_CASE,
     )
 
